@@ -111,6 +111,10 @@ python smoke_test.py
 
 The manifest names differ per platform because the library file names do. On macOS use `oxr.macos.json` with the same commands as on Linux.
 
+!!! Note
+
+	Nothing in that command works yet. The JSON manifest files are created in [chapter 2](02-scaffolding.md) and `smoke_test.py` in [chapter 3](03-instance.md). Until then there is no runtime to point the loader at.
+
 The smallest useful application is a few lines. This one asks the loader which extensions exist and creates an instance:
 
 ```python
