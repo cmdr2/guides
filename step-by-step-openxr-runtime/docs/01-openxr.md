@@ -95,7 +95,7 @@ You need something on the application side. The quickest option is [pyopenxr](ht
 pip install openxr
 ```
 
-Then point the loader at a runtime and run something:
+Once you've written a minimal runtime in [chapter 2](02-scaffolding.md) and [chapter 3](03-instance.md), point `pyopenxr` at your runtime and run something:
 
 ```bash
 # Linux
@@ -110,10 +110,6 @@ python smoke_test.py
 ```
 
 The manifest names differ per platform because the library file names do. On macOS use `oxr.macos.json` with the same commands as on Linux.
-
-!!! Note
-
-	Nothing in that command works yet. The JSON manifest files are created in [chapter 2](02-scaffolding.md) and `smoke_test.py` in [chapter 3](03-instance.md). Until then there is no runtime to point the loader at.
 
 The pyopenxr repository also contains a set of complete examples, from `runtime_name.py` (three lines) to a port of Khronos' [`hello_xr`](https://github.com/KhronosGroup/OpenXR-SDK-Source/tree/main/src/tests/hello_xr). They are ordinary OpenXR applications, so they run against any runtime, including ours once it does more than create an instance. Later chapters use them as the real test.
 
