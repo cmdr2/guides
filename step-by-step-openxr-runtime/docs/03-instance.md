@@ -120,7 +120,7 @@ Now the type itself. At the top of `src/instance.rs`:
 use std::ffi::c_char;
 use std::sync::LazyLock;
 
-use openxr_sys::{self as sys, Handle, Instance as XrInstance, Result};
+use openxr_sys::{self as oxr, Handle, Instance as XrInstance, Result};
 
 use crate::registry::Registry;
 use crate::strings;
@@ -140,7 +140,7 @@ pub struct Instance {
     pub application_version: u32,
     pub engine_name: String,
     pub engine_version: u32,
-    pub api_version: sys::Version,
+    pub api_version: oxr::Version,
     pub enabled_extensions: Vec<String>,
 }
 
@@ -162,8 +162,8 @@ We also need two constants in `src/lib.rs`, next to `SUPPORTED_API_VERSION`:
 
 ```rust
 /// The name and version applications see in `XrInstanceProperties`.
-pub const RUNTIME_NAME: &str = "oxr";
-pub const RUNTIME_VERSION: sys::Version = sys::Version::new(0, 1, 0);
+pub const RUNTIME_NAME: &str = "demo-runtime";
+pub const RUNTIME_VERSION: oxr::Version = oxr::Version::new(0, 1, 0);
 ```
 
 And the two new modules:
@@ -183,7 +183,7 @@ mod strings;
 
 ```rust
 pub unsafe extern "system" fn create_instance(
-    create_info: *const sys::InstanceCreateInfo,
+    create_info: *const oxr::InstanceCreateInfo,
     instance_out: *mut XrInstance,
 ) -> Result {
     if create_info.is_null() || instance_out.is_null() {
@@ -192,7 +192,7 @@ pub unsafe extern "system" fn create_instance(
     unsafe { *instance_out = XrInstance::NULL };
 
     let create_info = unsafe { &*create_info };
-    if create_info.ty != sys::InstanceCreateInfo::TYPE {
+    if create_info.ty != oxr::InstanceCreateInfo::TYPE {
         log::error!("xrCreateInstance: unexpected type in XrInstanceCreateInfo");
         return Result::ERROR_VALIDATION_FAILURE;
     }
@@ -210,7 +210,7 @@ pub unsafe extern "system" fn create_instance(
     }
     let engine_name = unsafe { strings::read(&application_info.engine_name) };
 
-    // We only implement OpenXR 1.0, so an application asking for 1.1 has to be turned away.
+    // We report OpenXR 1.0 for now, so an application asking for 1.1 has to be turned away.
     let requested_version = application_info.api_version;
     if requested_version.major() != SUPPORTED_API_VERSION.major()
         || requested_version.minor() > SUPPORTED_API_VERSION.minor()
@@ -308,7 +308,7 @@ Removing the entry is all that is needed, because everything the instance owns w
 ```rust
 pub unsafe extern "system" fn get_instance_properties(
     instance: XrInstance,
-    properties: *mut sys::InstanceProperties,
+    properties: *mut oxr::InstanceProperties,
 ) -> Result {
     if properties.is_null() {
         return Result::ERROR_VALIDATION_FAILURE;
@@ -318,7 +318,7 @@ pub unsafe extern "system" fn get_instance_properties(
     }
 
     let properties = unsafe { &mut *properties };
-    if properties.ty != sys::InstanceProperties::TYPE {
+    if properties.ty != oxr::InstanceProperties::TYPE {
         log::error!("xrGetInstanceProperties: unexpected type in XrInstanceProperties");
         return Result::ERROR_VALIDATION_FAILURE;
     }
@@ -340,7 +340,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     layer_name: *const c_char,
     capacity: u32,
     count_out: *mut u32,
-    properties: *mut sys::ExtensionProperties,
+    properties: *mut oxr::ExtensionProperties,
 ) -> Result {
     if count_out.is_null() {
         return Result::ERROR_VALIDATION_FAILURE;
@@ -366,7 +366,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     let count = (capacity as usize).min(total);
     for (index, extension) in SUPPORTED_EXTENSIONS.iter().take(count).enumerate() {
         let entry = unsafe { &mut *properties.add(index) };
-        entry.ty = sys::ExtensionProperties::TYPE;
+        entry.ty = oxr::ExtensionProperties::TYPE;
         entry.next = std::ptr::null_mut();
         entry.extension_version = 1;
         strings::write(&mut entry.extension_name, extension);
@@ -392,7 +392,7 @@ Each entry has to have its `type` and `next` set. An application that walks the 
 pub unsafe extern "system" fn enumerate_api_layer_properties(
     _capacity: u32,
     count_out: *mut u32,
-    _properties: *mut sys::ApiLayerProperties,
+    _properties: *mut oxr::ApiLayerProperties,
 ) -> Result {
     if count_out.is_null() {
         return Result::ERROR_VALIDATION_FAILURE;
@@ -424,18 +424,18 @@ pub unsafe extern "system" fn result_to_string(
         return Result::ERROR_HANDLE_INVALID;
     }
 
-    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, sys::MAX_RESULT_STRING_SIZE) };
+    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, oxr::MAX_RESULT_STRING_SIZE) };
     strings::write(buffer, &result_name(value));
     Result::SUCCESS
 }
 ```
 
-The same shape applies to `xrStructureTypeToString`, with `sys::MAX_STRUCTURE_NAME_SIZE` and `sys::StructureType`:
+The same shape applies to `xrStructureTypeToString`, with `oxr::MAX_STRUCTURE_NAME_SIZE` and `oxr::StructureType`:
 
 ```rust
 pub unsafe extern "system" fn structure_type_to_string(
     instance: XrInstance,
-    value: sys::StructureType,
+    value: oxr::StructureType,
     buffer: *mut c_char,
 ) -> Result {
     if buffer.is_null() {
@@ -445,7 +445,7 @@ pub unsafe extern "system" fn structure_type_to_string(
         return Result::ERROR_HANDLE_INVALID;
     }
 
-    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, sys::MAX_STRUCTURE_NAME_SIZE) };
+    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, oxr::MAX_STRUCTURE_NAME_SIZE) };
     strings::write(buffer, &structure_type_name(value));
     Result::SUCCESS
 }
@@ -469,7 +469,7 @@ fn result_name(value: Result) -> String {
 }
 
 /// Same idea as [`result_name`], for structure types.
-fn structure_type_name(value: sys::StructureType) -> String {
+fn structure_type_name(value: oxr::StructureType) -> String {
     let debug = format!("{value:?}");
     if debug.starts_with(|character: char| character.is_ascii_digit() || character == '-') {
         format!("XR_UNKNOWN_STRUCTURE_TYPE_{debug}")
@@ -561,23 +561,23 @@ Then build and run it from the crate root. On Linux:
 
 ```bash
 cargo build
-XR_RUNTIME_JSON=$PWD/oxr.linux.json python smoke_test.py
+XR_RUNTIME_JSON=$PWD/demo-runtime.linux.json python smoke_test.py
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
 cargo build
-$env:XR_RUNTIME_JSON = "$PWD\oxr.windows.json"
+$env:XR_RUNTIME_JSON = "$PWD\demo-runtime.windows.json"
 python smoke_test.py
 ```
 
-On macOS, use `oxr.macos.json` and the Linux command.
+On macOS, use `demo-runtime.macos.json` and the Linux command.
 
 You should see your runtime's log lines and then:
 
 ```
-runtime: oxr 0.1.0
+runtime: demo-runtime 0.1.0
 result: XR_SUCCESS
 result: XR_ERROR_RUNTIME_FAILURE
 structure type: XR_INSTANCE_CREATE_INFO
@@ -600,7 +600,7 @@ except xr.ApiVersionUnsupportedError:
 The exception comes from the return code, and our log shows why:
 
 ```
-[ERROR oxr::instance] xrCreateInstance: application asked for OpenXR 1.1.0, we implement 1.0.0
+[ERROR demo_runtime::instance] xrCreateInstance: application asked for OpenXR 1.1.0, we implement 1.0.0
 OpenXR 1.1 is rejected
 ```
 

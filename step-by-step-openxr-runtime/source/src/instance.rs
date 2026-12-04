@@ -6,7 +6,7 @@
 use std::ffi::c_char;
 use std::sync::LazyLock;
 
-use openxr_sys::{self as sys, Handle, Instance as XrInstance, Result};
+use openxr_sys::{self as oxr, Handle, Instance as XrInstance, Result};
 
 use crate::registry::Registry;
 use crate::strings;
@@ -26,7 +26,7 @@ pub struct Instance {
     pub application_version: u32,
     pub engine_name: String,
     pub engine_version: u32,
-    pub api_version: sys::Version,
+    pub api_version: oxr::Version,
     pub enabled_extensions: Vec<String>,
 }
 
@@ -38,7 +38,7 @@ pub fn exists(instance: XrInstance) -> bool {
 }
 
 pub unsafe extern "system" fn create_instance(
-    create_info: *const sys::InstanceCreateInfo,
+    create_info: *const oxr::InstanceCreateInfo,
     instance_out: *mut XrInstance,
 ) -> Result {
     if create_info.is_null() || instance_out.is_null() {
@@ -47,7 +47,7 @@ pub unsafe extern "system" fn create_instance(
     unsafe { *instance_out = XrInstance::NULL };
 
     let create_info = unsafe { &*create_info };
-    if create_info.ty != sys::InstanceCreateInfo::TYPE {
+    if create_info.ty != oxr::InstanceCreateInfo::TYPE {
         log::error!("xrCreateInstance: unexpected type in XrInstanceCreateInfo");
         return Result::ERROR_VALIDATION_FAILURE;
     }
@@ -137,7 +137,7 @@ pub unsafe extern "system" fn destroy_instance(instance: XrInstance) -> Result {
 
 pub unsafe extern "system" fn get_instance_properties(
     instance: XrInstance,
-    properties: *mut sys::InstanceProperties,
+    properties: *mut oxr::InstanceProperties,
 ) -> Result {
     if properties.is_null() {
         return Result::ERROR_VALIDATION_FAILURE;
@@ -147,7 +147,7 @@ pub unsafe extern "system" fn get_instance_properties(
     }
 
     let properties = unsafe { &mut *properties };
-    if properties.ty != sys::InstanceProperties::TYPE {
+    if properties.ty != oxr::InstanceProperties::TYPE {
         log::error!("xrGetInstanceProperties: unexpected type in XrInstanceProperties");
         return Result::ERROR_VALIDATION_FAILURE;
     }
@@ -161,7 +161,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     layer_name: *const c_char,
     capacity: u32,
     count_out: *mut u32,
-    properties: *mut sys::ExtensionProperties,
+    properties: *mut oxr::ExtensionProperties,
 ) -> Result {
     if count_out.is_null() {
         return Result::ERROR_VALIDATION_FAILURE;
@@ -187,7 +187,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     let count = (capacity as usize).min(total);
     for (index, extension) in SUPPORTED_EXTENSIONS.iter().take(count).enumerate() {
         let entry = unsafe { &mut *properties.add(index) };
-        entry.ty = sys::ExtensionProperties::TYPE;
+        entry.ty = oxr::ExtensionProperties::TYPE;
         entry.next = std::ptr::null_mut();
         entry.extension_version = 1;
         strings::write(&mut entry.extension_name, extension);
@@ -203,7 +203,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
 pub unsafe extern "system" fn enumerate_api_layer_properties(
     _capacity: u32,
     count_out: *mut u32,
-    _properties: *mut sys::ApiLayerProperties,
+    _properties: *mut oxr::ApiLayerProperties,
 ) -> Result {
     if count_out.is_null() {
         return Result::ERROR_VALIDATION_FAILURE;
@@ -227,14 +227,14 @@ pub unsafe extern "system" fn result_to_string(
         return Result::ERROR_HANDLE_INVALID;
     }
 
-    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, sys::MAX_RESULT_STRING_SIZE) };
+    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, oxr::MAX_RESULT_STRING_SIZE) };
     strings::write(buffer, &result_name(value));
     Result::SUCCESS
 }
 
 pub unsafe extern "system" fn structure_type_to_string(
     instance: XrInstance,
-    value: sys::StructureType,
+    value: oxr::StructureType,
     buffer: *mut c_char,
 ) -> Result {
     if buffer.is_null() {
@@ -244,7 +244,7 @@ pub unsafe extern "system" fn structure_type_to_string(
         return Result::ERROR_HANDLE_INVALID;
     }
 
-    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, sys::MAX_STRUCTURE_NAME_SIZE) };
+    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, oxr::MAX_STRUCTURE_NAME_SIZE) };
     strings::write(buffer, &structure_type_name(value));
     Result::SUCCESS
 }
@@ -268,7 +268,7 @@ fn result_name(value: Result) -> String {
 }
 
 /// Same idea as [`result_name`], for structure types.
-fn structure_type_name(value: sys::StructureType) -> String {
+fn structure_type_name(value: oxr::StructureType) -> String {
     let debug = format!("{value:?}");
     if debug.starts_with(|character: char| character.is_ascii_digit() || character == '-') {
         format!("XR_UNKNOWN_STRUCTURE_TYPE_{debug}")

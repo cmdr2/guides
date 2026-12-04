@@ -1,7 +1,0 @@
-{
-    "file_format_version": "1.0.0",
-    "runtime": {
-        "name": "oxr",
-        "library_path": "./target/debug/oxr.dll"
-    }
-}

@@ -9,10 +9,10 @@ Every chapter adds to the same crate, so create it first. Make a folder called `
 ```bash
 mkdir source
 cd source
-cargo init --lib --name oxr
+cargo init --lib --name demo-runtime
 ```
 
-`cargo init` works on the current folder, so the crate root is `source/`, the package is called `oxr`, and `src/lib.rs` is where the code goes.
+`cargo init` works on the current folder, so the crate root is `source/`, the package is called `demo-runtime`, and `src/lib.rs` is where the code goes.
 
 All paths in the rest of the guide are relative to `source/`, and the library ends up in `source/target/debug/`.
 
@@ -20,7 +20,7 @@ The one thing that has to change in `Cargo.toml` is the crate type. A runtime is
 
 ```toml
 [package]
-name = "oxr"
+name = "demo-runtime"
 version = "0.1.0"
 edition = "2024"
 
@@ -35,7 +35,7 @@ openxr-sys = "0.14"
 
 We've also added a few dependencies. `openxr-sys` gives us every OpenXR type, constant and function pointer signature, generated from the official registry. It has no default features enabled, so nothing is linked and nothing is exported; we only use its definitions. That matters, because a runtime must not pull in the loader.
 
-With `crate-type = ["cdylib"]`, `cargo build` writes a single file: `target/debug/oxr.dll` on Windows, `target/debug/liboxr.so` on Linux, `target/debug/liboxr.dylib` on macOS. Only functions marked with `#[unsafe(no_mangle)]` end up in the symbol table, which is exactly what we want.
+With `crate-type = ["cdylib"]`, `cargo build` writes a single file: `target/debug/demo_runtime.dll` on Windows, `target/debug/libdemo_runtime.so` on Linux, `target/debug/libdemo_runtime.dylib` on macOS. Only functions marked with `#[unsafe(no_mangle)]` end up in the symbol table, which is exactly what we want. The hyphen in the package name becomes an underscore in the file name, so the manifest below points at `demo_runtime.dll`.
 
 !!! Note
 
@@ -43,33 +43,33 @@ With `crate-type = ["cdylib"]`, `cargo build` writes a single file: `target/debu
 
 ## The manifest
 
-The loader does not search for libraries. It reads a JSON manifest that names one. Save this as `oxr.windows.json` next to `Cargo.toml`:
+The loader does not search for libraries. It reads a JSON manifest that names one. Save this as `demo-runtime.windows.json` next to `Cargo.toml`:
 
 ```json
 {
     "file_format_version": "1.0.0",
     "runtime": {
-        "name": "oxr",
-        "library_path": "./target/debug/oxr.dll"
+        "name": "demo-runtime",
+        "library_path": "./target/debug/demo_runtime.dll"
     }
 }
 ```
 
 `library_path` is relative to the manifest file, which keeps the build directory self contained. The `name` field is optional and only used by tools that let a user pick a runtime; it is not the name applications see in `XrInstanceProperties`, which we choose ourselves in [step 3](03-instance.md).
 
-The three platforms name the library differently, so create one manifest per platform you care about. `oxr.linux.json` is the same file with the Linux library:
+The three platforms name the library differently, so create one manifest per platform you care about. `demo-runtime.linux.json` is the same file with the Linux library:
 
 ```json
 {
     "file_format_version": "1.0.0",
     "runtime": {
-        "name": "oxr",
-        "library_path": "./target/debug/liboxr.so"
+        "name": "demo-runtime",
+        "library_path": "./target/debug/libdemo_runtime.so"
     }
 }
 ```
 
-and `oxr.macos.json` uses `./target/debug/liboxr.dylib`.
+and `demo-runtime.macos.json` uses `./target/debug/libdemo_runtime.dylib`.
 
 The loader finds a manifest in the Windows registry, in the XDG config directories on Linux, or in `/usr/local/share/openxr/1` on macOS. On any of them, the `XR_RUNTIME_JSON` environment variable overrides discovery, so nothing has to be installed while we develop.
 
@@ -88,38 +88,39 @@ mod instance;
 use std::mem::size_of;
 use std::sync::Once;
 
-use openxr_sys as sys;
+use openxr_sys as oxr;
 
-/// We implement OpenXR 1.0. Patch versions do not matter for negotiation.
-pub const SUPPORTED_API_VERSION: sys::Version = sys::Version::new(1, 0, 0);
+/// The version we report for now. Our target is OpenXR 1.1, but we only claim
+/// a version once its features exist. Patch versions do not matter for negotiation.
+pub const SUPPORTED_API_VERSION: oxr::Version = oxr::Version::new(1, 0, 0);
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn xrNegotiateLoaderRuntimeInterface(
-    loader_info: *const sys::NegotiateLoaderInfo,
-    runtime_request: *mut sys::NegotiateRuntimeRequest,
-) -> sys::Result {
+    loader_info: *const oxr::NegotiateLoaderInfo,
+    runtime_request: *mut oxr::NegotiateRuntimeRequest,
+) -> oxr::Result {
     init_logging();
 
     if loader_info.is_null() || runtime_request.is_null() {
-        return sys::Result::ERROR_VALIDATION_FAILURE;
+        return oxr::Result::ERROR_VALIDATION_FAILURE;
     }
     let loader_info = unsafe { &*loader_info };
     let runtime_request = unsafe { &mut *runtime_request };
 
-    let layout_mismatch = loader_info.struct_type != sys::LoaderInterfaceStructs::LOADER_INFO
-        || loader_info.struct_version as usize != sys::LOADER_INFO_STRUCT_VERSION
-        || loader_info.struct_size != size_of::<sys::NegotiateLoaderInfo>()
-        || runtime_request.struct_type != sys::LoaderInterfaceStructs::RUNTIME_REQUEST
-        || runtime_request.struct_version as usize != sys::RUNTIME_INFO_STRUCT_VERSION
-        || runtime_request.struct_size != size_of::<sys::NegotiateRuntimeRequest>();
+    let layout_mismatch = loader_info.struct_type != oxr::LoaderInterfaceStructs::LOADER_INFO
+        || loader_info.struct_version as usize != oxr::LOADER_INFO_STRUCT_VERSION
+        || loader_info.struct_size != size_of::<oxr::NegotiateLoaderInfo>()
+        || runtime_request.struct_type != oxr::LoaderInterfaceStructs::RUNTIME_REQUEST
+        || runtime_request.struct_version as usize != oxr::RUNTIME_INFO_STRUCT_VERSION
+        || runtime_request.struct_size != size_of::<oxr::NegotiateRuntimeRequest>();
     if layout_mismatch {
         log::error!("loader passed negotiation structures we do not understand");
-        return sys::Result::ERROR_INITIALIZATION_FAILED;
+        return oxr::Result::ERROR_INITIALIZATION_FAILED;
     }
 
-    let interface_version = sys::CURRENT_LOADER_RUNTIME_VERSION as u32;
+    let interface_version = oxr::CURRENT_LOADER_RUNTIME_VERSION as u32;
     if !(loader_info.min_interface_version..=loader_info.max_interface_version).contains(&interface_version) {
-        return sys::Result::ERROR_INITIALIZATION_FAILED;
+        return oxr::Result::ERROR_INITIALIZATION_FAILED;
     }
 
     if !api_version_in_range(
@@ -127,7 +128,7 @@ pub unsafe extern "system" fn xrNegotiateLoaderRuntimeInterface(
         loader_info.max_api_version,
         SUPPORTED_API_VERSION,
     ) {
-        return sys::Result::ERROR_INITIALIZATION_FAILED;
+        return oxr::Result::ERROR_INITIALIZATION_FAILED;
     }
 
     runtime_request.runtime_interface_version = interface_version;
@@ -135,11 +136,11 @@ pub unsafe extern "system" fn xrNegotiateLoaderRuntimeInterface(
     runtime_request.get_instance_proc_addr = Some(dispatch::get_instance_proc_addr);
 
     log::info!("negotiated with the loader, OpenXR {SUPPORTED_API_VERSION}");
-    sys::Result::SUCCESS
+    oxr::Result::SUCCESS
 }
 
 /// Checks `candidate` against an inclusive version range, ignoring patch versions.
-fn api_version_in_range(min: sys::Version, max: sys::Version, candidate: sys::Version) -> bool {
+fn api_version_in_range(min: oxr::Version, max: oxr::Version, candidate: oxr::Version) -> bool {
     let (min, max, candidate) = (
         (min.major(), min.minor()),
         (max.major(), max.minor()),
@@ -157,6 +158,8 @@ The second is the interface version. There is only one version so far (`XR_CURRE
 
 The third is the API version. The loader supports a range, we implement one version, and the ranges have to overlap. Patch versions are ignored here, which is why the helper compares major and minor only.
 
+The version we report is 1.0, not the 1.1 this guide targets. 1.1 is a superset of 1.0, so a 1.0 runtime is valid under both. Reporting 1.1 before the 1.1-only functions exist would send applications looking for entry points we do not have. The constant becomes `Version::new(1, 1, 0)` in the chapter that adds those functions, and nothing else changes.
+
 ## Logging
 
 The loader calls us before it calls anything else, so this is the place to set up logging:
@@ -173,7 +176,7 @@ fn init_logging() {
 }
 ```
 
-`default_filter_or("info")` means we log without any setup, and `RUST_LOG=debug` or `RUST_LOG=oxr=trace` turns up the detail. A global logger can only be installed once per process, so `Once` guards against a second instance, or against an application that installs its own logger first.
+`default_filter_or("info")` means we log without any setup, and `RUST_LOG=debug` or `RUST_LOG=demo_runtime=trace` turns up the detail. A global logger can only be installed once per process, so `Once` guards against a second instance, or against an application that installs its own logger first.
 
 !!! Tip
 
@@ -257,10 +260,10 @@ The three functions in `pre_instance_function` are the only ones the specificati
 ```rust
 use std::ffi::c_char;
 
-use openxr_sys::{self as sys, Handle, Instance as XrInstance, Result};
+use openxr_sys::{self as oxr, Handle, Instance as XrInstance, Result};
 
 pub unsafe extern "system" fn create_instance(
-    create_info: *const sys::InstanceCreateInfo,
+    create_info: *const oxr::InstanceCreateInfo,
     instance_out: *mut XrInstance,
 ) -> Result {
     if create_info.is_null() || instance_out.is_null() {
@@ -275,7 +278,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     _layer_name: *const c_char,
     _capacity: u32,
     count_out: *mut u32,
-    _properties: *mut sys::ExtensionProperties,
+    _properties: *mut oxr::ExtensionProperties,
 ) -> Result {
     if count_out.is_null() {
         return Result::ERROR_VALIDATION_FAILURE;
@@ -287,7 +290,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
 pub unsafe extern "system" fn enumerate_api_layer_properties(
     _capacity: u32,
     count_out: *mut u32,
-    _properties: *mut sys::ApiLayerProperties,
+    _properties: *mut oxr::ApiLayerProperties,
 ) -> Result {
     if count_out.is_null() {
         return Result::ERROR_VALIDATION_FAILURE;
@@ -319,24 +322,24 @@ print("instance:", instance)
 Point the loader at your manifest and run it. On Linux:
 
 ```bash
-export XR_RUNTIME_JSON=$PWD/oxr.linux.json
+export XR_RUNTIME_JSON=$PWD/demo-runtime.linux.json
 python test.py
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-$env:XR_RUNTIME_JSON = "$PWD\oxr.windows.json"
+$env:XR_RUNTIME_JSON = "$PWD\demo-runtime.windows.json"
 python test.py
 ```
 
-On macOS, use `oxr.macos.json` and the Linux command.
+On macOS, use `demo-runtime.macos.json` and the Linux command.
 
 You should see two log lines from your runtime and a handle from the application:
 
 ```
-[INFO  oxr] negotiated with the loader, OpenXR 1.0.0
-[WARN  oxr::instance] xrCreateInstance: not implemented yet, handing out a fake handle
+[INFO  demo_runtime] negotiated with the loader, OpenXR 1.0.0
+[WARN  demo_runtime::instance] xrCreateInstance: not implemented yet, handing out a fake handle
 instance: <xr.Instance handle at 0x1>
 ```
 
@@ -346,7 +349,7 @@ If nothing happens at all, the loader did not find the manifest. Run with `XR_LO
 
 !!! Tip
 
-	Worth checking once: list the exported symbols of the library. `nm -D target/debug/liboxr.so | grep xr` on Linux, or `dumpbin /exports target\debug\oxr.dll` on Windows, should show `xrNegotiateLoaderRuntimeInterface` and no other OpenXR function.
+	Worth checking once: list the exported symbols of the library. `nm -D target/debug/libdemo_runtime.so | grep xr` on Linux, or `dumpbin /exports target\debug\demo_runtime.dll` on Windows, should show `xrNegotiateLoaderRuntimeInterface` and no other OpenXR function.
 
 !!! Warning
 

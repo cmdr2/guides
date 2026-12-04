@@ -68,6 +68,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
+name = "demo-runtime"
+version = "0.1.0"
+dependencies = [
+ "env_logger",
+ "log",
+ "openxr-sys",
+]
+
+[[package]]
 name = "env_filter"
 version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -162,15 +171,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "febb5d50cee7b964b69d5b7a810ed9620fc64f41382ffefe05434754c7a48877"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "oxr"
-version = "0.1.0"
-dependencies = [
- "env_logger",
- "log",
- "openxr-sys",
 ]
 
 [[package]]

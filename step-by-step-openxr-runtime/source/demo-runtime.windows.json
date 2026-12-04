@@ -1,0 +1,7 @@
+{
+    "file_format_version": "1.0.0",
+    "runtime": {
+        "name": "demo-runtime",
+        "library_path": "./target/debug/demo_runtime.dll"
+    }
+}

@@ -33,16 +33,16 @@ Every chapter ends with the same two commands:
 
 ```bash
 cargo build
-XR_RUNTIME_JSON=$PWD/oxr.linux.json python smoke_test.py
+XR_RUNTIME_JSON=$PWD/demo-runtime.linux.json python smoke_test.py
 ```
 
-On Windows, use `oxr.windows.json` and set the variable from PowerShell:
+On Windows, use `demo-runtime.windows.json` and set the variable from PowerShell:
 
 ```powershell
-$env:XR_RUNTIME_JSON = "$PWD\oxr.windows.json"
+$env:XR_RUNTIME_JSON = "$PWD\demo-runtime.windows.json"
 ```
 
-On macOS, use `oxr.macos.json` and the Linux command.
+On macOS, use `demo-runtime.macos.json` and the Linux command.
 
 ## What you need
 
