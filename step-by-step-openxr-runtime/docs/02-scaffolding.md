@@ -158,7 +158,7 @@ The second is the interface version. There is only one version so far (`XR_CURRE
 
 The third is the API version. The loader supports a range, we implement one version, and the ranges have to overlap. Patch versions are ignored here, which is why the helper compares major and minor only.
 
-The version we report is 1.0, not the 1.1 this guide targets. 1.1 is a superset of 1.0, so a 1.0 runtime is valid under both. Reporting 1.1 before the 1.1-only functions exist would send applications looking for entry points we do not have. The constant becomes `Version::new(1, 1, 0)` in the chapter that adds those functions, and nothing else changes.
+The version we report is 1.0, not the 1.1 this guide targets. 1.1 is a superset of 1.0, so a 1.0 runtime is valid under both. Reporting 1.1 before the 1.1-only functions exist would send applications looking for entry points we do not have. The constant becomes `oxr::Version::new(1, 1, 0)` in the chapter that adds those functions, and nothing else changes.
 
 ## Logging
 
@@ -189,13 +189,13 @@ fn init_logging() {
 ```rust
 use std::ffi::c_char;
 
-use openxr_sys::pfn;
-use openxr_sys::{Handle, Instance, Result};
+use openxr_sys as oxr;
+use oxr::Handle;
 
 use crate::instance;
 
 /// Turns a function pointer into the untyped pointer the API hands out.
-unsafe fn untyped(pointer: *const ()) -> pfn::VoidFunction {
+unsafe fn untyped(pointer: *const ()) -> oxr::pfn::VoidFunction {
     unsafe { std::mem::transmute(pointer) }
 }
 
@@ -208,7 +208,7 @@ macro_rules! table {
     };
 }
 
-fn pre_instance_function(name: &str) -> Option<pfn::VoidFunction> {
+fn pre_instance_function(name: &str) -> Option<oxr::pfn::VoidFunction> {
     table!(
         name,
         "xrEnumerateApiLayerProperties" => instance::enumerate_api_layer_properties,
@@ -218,12 +218,12 @@ fn pre_instance_function(name: &str) -> Option<pfn::VoidFunction> {
 }
 
 pub unsafe extern "system" fn get_instance_proc_addr(
-    instance: Instance,
+    instance: oxr::Instance,
     name: *const c_char,
-    function: *mut Option<pfn::VoidFunction>,
-) -> Result {
+    function: *mut Option<oxr::pfn::VoidFunction>,
+) -> oxr::Result {
     if name.is_null() || function.is_null() {
-        return Result::ERROR_VALIDATION_FAILURE;
+        return oxr::Result::ERROR_VALIDATION_FAILURE;
     }
     // Start from "nothing found" so a lookup that fails part way through cannot leave a stale
     // pointer behind.
@@ -231,17 +231,17 @@ pub unsafe extern "system" fn get_instance_proc_addr(
 
     let name = unsafe { std::ffi::CStr::from_ptr(name) };
     let Ok(name) = name.to_str() else {
-        return Result::ERROR_VALIDATION_FAILURE;
+        return oxr::Result::ERROR_VALIDATION_FAILURE;
     };
 
     if let Some(found) = pre_instance_function(name) {
         unsafe { *function = Some(found) };
-        return Result::SUCCESS;
+        return oxr::Result::SUCCESS;
     }
-    if instance == Instance::NULL {
-        return Result::ERROR_HANDLE_INVALID;
+    if instance == oxr::Instance::NULL {
+        return oxr::Result::ERROR_HANDLE_INVALID;
     }
-    Result::ERROR_FUNCTION_UNSUPPORTED
+    oxr::Result::ERROR_FUNCTION_UNSUPPORTED
 }
 ```
 
@@ -260,18 +260,19 @@ The three functions in `pre_instance_function` are the only ones the specificati
 ```rust
 use std::ffi::c_char;
 
-use openxr_sys::{self as oxr, Handle, Instance as XrInstance, Result};
+use openxr_sys as oxr;
+use oxr::Handle;
 
 pub unsafe extern "system" fn create_instance(
     create_info: *const oxr::InstanceCreateInfo,
-    instance_out: *mut XrInstance,
-) -> Result {
+    instance_out: *mut oxr::Instance,
+) -> oxr::Result {
     if create_info.is_null() || instance_out.is_null() {
-        return Result::ERROR_VALIDATION_FAILURE;
+        return oxr::Result::ERROR_VALIDATION_FAILURE;
     }
     log::warn!("xrCreateInstance: not implemented yet, handing out a fake handle");
-    unsafe { *instance_out = XrInstance::from_raw(1) };
-    Result::SUCCESS
+    unsafe { *instance_out = oxr::Instance::from_raw(1) };
+    oxr::Result::SUCCESS
 }
 
 pub unsafe extern "system" fn enumerate_instance_extension_properties(
@@ -279,24 +280,24 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     _capacity: u32,
     count_out: *mut u32,
     _properties: *mut oxr::ExtensionProperties,
-) -> Result {
+) -> oxr::Result {
     if count_out.is_null() {
-        return Result::ERROR_VALIDATION_FAILURE;
+        return oxr::Result::ERROR_VALIDATION_FAILURE;
     }
     unsafe { *count_out = 0 };
-    Result::SUCCESS
+    oxr::Result::SUCCESS
 }
 
 pub unsafe extern "system" fn enumerate_api_layer_properties(
     _capacity: u32,
     count_out: *mut u32,
     _properties: *mut oxr::ApiLayerProperties,
-) -> Result {
+) -> oxr::Result {
     if count_out.is_null() {
-        return Result::ERROR_VALIDATION_FAILURE;
+        return oxr::Result::ERROR_VALIDATION_FAILURE;
     }
     unsafe { *count_out = 0 };
-    Result::SUCCESS
+    oxr::Result::SUCCESS
 }
 ```
 
