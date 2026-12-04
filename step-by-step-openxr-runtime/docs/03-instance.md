@@ -120,8 +120,8 @@ Now the type itself. At the top of `src/instance.rs`:
 use std::ffi::c_char;
 use std::sync::LazyLock;
 
-use openxr_sys as oxr;
-use oxr::Handle;
+use openxr_sys as xr;
+use xr::Handle;
 
 use crate::registry::Registry;
 use crate::strings;
@@ -141,14 +141,14 @@ pub struct Instance {
     pub application_version: u32,
     pub engine_name: String,
     pub engine_version: u32,
-    pub api_version: oxr::Version,
+    pub api_version: xr::Version,
     pub enabled_extensions: Vec<String>,
 }
 
 static INSTANCES: LazyLock<Registry<Instance>> = LazyLock::new(Registry::new);
 
 /// Tells dispatch whether a handle belongs to us.
-pub fn exists(instance: oxr::Instance) -> bool {
+pub fn exists(instance: xr::Instance) -> bool {
     INSTANCES.get(instance.into_raw()).is_some()
 }
 ```
@@ -159,14 +159,14 @@ The struct stores what the application asked for, as owned Rust values, not as t
 
 The `#[allow(dead_code)]` is honest: nothing reads `engine_name` or `enabled_extensions` yet. They exist because the instance is supposed to record the creation parameters, and the chapters that need them are coming.
 
-The alias earns its keep here, because two things in this file are called `Instance`. `oxr::Instance` is the OpenXR handle, and `Instance` on its own is the struct we just defined. `Handle` is a trait rather than a type. It supplies `NULL`, `from_raw` and `into_raw` for every handle, so it has to be in scope.
+The alias earns its keep here, because two things in this file are called `Instance`. `xr::Instance` is the OpenXR handle, and `Instance` on its own is the struct we just defined. `Handle` is a trait rather than a type. It supplies `NULL`, `from_raw` and `into_raw` for every handle, so it has to be in scope.
 
 We also need two constants in `src/lib.rs`, next to `SUPPORTED_API_VERSION`:
 
 ```rust
 /// The name and version applications see in `XrInstanceProperties`.
 pub const RUNTIME_NAME: &str = "demo-runtime";
-pub const RUNTIME_VERSION: oxr::Version = oxr::Version::new(0, 1, 0);
+pub const RUNTIME_VERSION: xr::Version = xr::Version::new(0, 1, 0);
 ```
 
 And the two new modules:
@@ -186,30 +186,30 @@ mod strings;
 
 ```rust
 pub unsafe extern "system" fn create_instance(
-    create_info: *const oxr::InstanceCreateInfo,
-    instance_out: *mut oxr::Instance,
-) -> oxr::Result {
+    create_info: *const xr::InstanceCreateInfo,
+    instance_out: *mut xr::Instance,
+) -> xr::Result {
     if create_info.is_null() || instance_out.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    unsafe { *instance_out = oxr::Instance::NULL };
+    unsafe { *instance_out = xr::Instance::NULL };
 
     let create_info = unsafe { &*create_info };
-    if create_info.ty != oxr::InstanceCreateInfo::TYPE {
+    if create_info.ty != xr::InstanceCreateInfo::TYPE {
         log::error!("xrCreateInstance: unexpected type in XrInstanceCreateInfo");
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     // No instance creation flags are defined yet, so a non-zero value can only be a mistake.
     if create_info.create_flags.into_raw() != 0 {
         log::error!("xrCreateInstance: XrInstanceCreateFlags must be 0");
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
     let application_info = &create_info.application_info;
     let application_name = unsafe { strings::read(&application_info.application_name) };
     if application_name.is_empty() {
         log::error!("xrCreateInstance: the application name must not be empty");
-        return oxr::Result::ERROR_NAME_INVALID;
+        return xr::Result::ERROR_NAME_INVALID;
     }
     let engine_name = unsafe { strings::read(&application_info.engine_name) };
 
@@ -221,7 +221,7 @@ pub unsafe extern "system" fn create_instance(
         log::error!(
             "xrCreateInstance: application asked for OpenXR {requested_version}, we implement {SUPPORTED_API_VERSION}"
         );
-        return oxr::Result::ERROR_API_VERSION_UNSUPPORTED;
+        return xr::Result::ERROR_API_VERSION_UNSUPPORTED;
     }
 
     // We do not implement any API layers, so we cannot honour a request for one.
@@ -233,7 +233,7 @@ pub unsafe extern "system" fn create_instance(
     };
     if let Some(layer) = layers.first() {
         log::error!("xrCreateInstance: API layer {layer} is not available");
-        return oxr::Result::ERROR_API_LAYER_NOT_PRESENT;
+        return xr::Result::ERROR_API_LAYER_NOT_PRESENT;
     }
 
     // Extensions are enabled at instance creation. Asking for one we do not have is an error,
@@ -247,7 +247,7 @@ pub unsafe extern "system" fn create_instance(
     for extension in &extensions {
         if !SUPPORTED_EXTENSIONS.contains(&extension.as_str()) {
             log::error!("xrCreateInstance: extension {extension} is not supported");
-            return oxr::Result::ERROR_EXTENSION_NOT_PRESENT;
+            return xr::Result::ERROR_EXTENSION_NOT_PRESENT;
         }
     }
 
@@ -271,8 +271,8 @@ pub unsafe extern "system" fn create_instance(
     };
 
     let handle = INSTANCES.insert(instance);
-    unsafe { *instance_out = oxr::Instance::from_raw(handle) };
-    oxr::Result::SUCCESS
+    unsafe { *instance_out = xr::Instance::from_raw(handle) };
+    xr::Result::SUCCESS
 }
 ```
 
@@ -293,12 +293,12 @@ Two pieces of valid usage are deliberately not implemented yet. The `next` chain
 ## Destroying an instance
 
 ```rust
-pub unsafe extern "system" fn destroy_instance(instance: oxr::Instance) -> oxr::Result {
+pub unsafe extern "system" fn destroy_instance(instance: xr::Instance) -> xr::Result {
     let Some(destroyed) = INSTANCES.remove(instance.into_raw()) else {
-        return oxr::Result::ERROR_HANDLE_INVALID;
+        return xr::Result::ERROR_HANDLE_INVALID;
     };
     log::debug!("xrDestroyInstance: {destroyed:?}");
-    oxr::Result::SUCCESS
+    xr::Result::SUCCESS
 }
 ```
 
@@ -310,25 +310,25 @@ Removing the entry is all that is needed, because everything the instance owns w
 
 ```rust
 pub unsafe extern "system" fn get_instance_properties(
-    instance: oxr::Instance,
-    properties: *mut oxr::InstanceProperties,
-) -> oxr::Result {
+    instance: xr::Instance,
+    properties: *mut xr::InstanceProperties,
+) -> xr::Result {
     if properties.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     if !exists(instance) {
-        return oxr::Result::ERROR_HANDLE_INVALID;
+        return xr::Result::ERROR_HANDLE_INVALID;
     }
 
     let properties = unsafe { &mut *properties };
-    if properties.ty != oxr::InstanceProperties::TYPE {
+    if properties.ty != xr::InstanceProperties::TYPE {
         log::error!("xrGetInstanceProperties: unexpected type in XrInstanceProperties");
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
     properties.runtime_version = RUNTIME_VERSION;
     strings::write(&mut properties.runtime_name, RUNTIME_NAME);
-    oxr::Result::SUCCESS
+    xr::Result::SUCCESS
 }
 ```
 
@@ -343,16 +343,16 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     layer_name: *const c_char,
     capacity: u32,
     count_out: *mut u32,
-    properties: *mut oxr::ExtensionProperties,
-) -> oxr::Result {
+    properties: *mut xr::ExtensionProperties,
+) -> xr::Result {
     if count_out.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
     // Extensions belong to the runtime or to an API layer. We only report our own, so asking
     // about a layer is an error rather than an empty list.
     if !layer_name.is_null() {
-        return oxr::Result::ERROR_API_LAYER_NOT_PRESENT;
+        return xr::Result::ERROR_API_LAYER_NOT_PRESENT;
     }
 
     let total = SUPPORTED_EXTENSIONS.len();
@@ -360,25 +360,25 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
 
     // A capacity of zero is how applications ask how much room they need.
     if capacity == 0 {
-        return oxr::Result::SUCCESS;
+        return xr::Result::SUCCESS;
     }
     if properties.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
     let count = (capacity as usize).min(total);
     for (index, extension) in SUPPORTED_EXTENSIONS.iter().take(count).enumerate() {
         let entry = unsafe { &mut *properties.add(index) };
-        entry.ty = oxr::ExtensionProperties::TYPE;
+        entry.ty = xr::ExtensionProperties::TYPE;
         entry.next = std::ptr::null_mut();
         entry.extension_version = 1;
         strings::write(&mut entry.extension_name, extension);
     }
 
     if (capacity as usize) < total {
-        oxr::Result::ERROR_SIZE_INSUFFICIENT
+        xr::Result::ERROR_SIZE_INSUFFICIENT
     } else {
-        oxr::Result::SUCCESS
+        xr::Result::SUCCESS
     }
 }
 ```
@@ -395,16 +395,16 @@ Each entry has to have its `type` and `next` set. An application that walks the 
 pub unsafe extern "system" fn enumerate_api_layer_properties(
     _capacity: u32,
     count_out: *mut u32,
-    _properties: *mut oxr::ApiLayerProperties,
-) -> oxr::Result {
+    _properties: *mut xr::ApiLayerProperties,
+) -> xr::Result {
     if count_out.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
     // This runtime ships no API layers. A loader is not allowed to call this function, but
     // applications can, so it still has to answer.
     unsafe { *count_out = 0 };
-    oxr::Result::SUCCESS
+    xr::Result::SUCCESS
 }
 ```
 
@@ -416,48 +416,48 @@ Applications put result codes and structure types into log messages, and the spe
 
 ```rust
 pub unsafe extern "system" fn result_to_string(
-    instance: oxr::Instance,
-    value: oxr::Result,
+    instance: xr::Instance,
+    value: xr::Result,
     buffer: *mut c_char,
-) -> oxr::Result {
+) -> xr::Result {
     if buffer.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     if !exists(instance) {
-        return oxr::Result::ERROR_HANDLE_INVALID;
+        return xr::Result::ERROR_HANDLE_INVALID;
     }
 
-    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, oxr::MAX_RESULT_STRING_SIZE) };
+    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_RESULT_STRING_SIZE) };
     strings::write(buffer, &result_name(value));
-    oxr::Result::SUCCESS
+    xr::Result::SUCCESS
 }
 ```
 
-The same shape applies to `xrStructureTypeToString`, with `oxr::MAX_STRUCTURE_NAME_SIZE` and `oxr::StructureType`:
+The same shape applies to `xrStructureTypeToString`, with `xr::MAX_STRUCTURE_NAME_SIZE` and `xr::StructureType`:
 
 ```rust
 pub unsafe extern "system" fn structure_type_to_string(
-    instance: oxr::Instance,
-    value: oxr::StructureType,
+    instance: xr::Instance,
+    value: xr::StructureType,
     buffer: *mut c_char,
-) -> oxr::Result {
+) -> xr::Result {
     if buffer.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     if !exists(instance) {
-        return oxr::Result::ERROR_HANDLE_INVALID;
+        return xr::Result::ERROR_HANDLE_INVALID;
     }
 
-    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, oxr::MAX_STRUCTURE_NAME_SIZE) };
+    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_STRUCTURE_NAME_SIZE) };
     strings::write(buffer, &structure_type_name(value));
-    oxr::Result::SUCCESS
+    xr::Result::SUCCESS
 }
 ```
 
 The interesting part is where the names come from:
 
 ```rust
-fn result_name(value: oxr::Result) -> String {
+fn result_name(value: xr::Result) -> String {
     // openxr-sys knows the name of every result code and prints the number when it has no name.
     let debug = format!("{value:?}");
     if debug.starts_with(|character: char| character.is_ascii_digit() || character == '-') {
@@ -472,7 +472,7 @@ fn result_name(value: oxr::Result) -> String {
 }
 
 /// Same idea as [`result_name`], for structure types.
-fn structure_type_name(value: oxr::StructureType) -> String {
+fn structure_type_name(value: xr::StructureType) -> String {
     let debug = format!("{value:?}");
     if debug.starts_with(|character: char| character.is_ascii_digit() || character == '-') {
         format!("XR_UNKNOWN_STRUCTURE_TYPE_{debug}")
@@ -492,7 +492,7 @@ The three pre-instance functions stay as they are. The rest goes into a second t
 
 ```rust
 /// Everything else needs a live instance. Functions are added here as chapters implement them.
-fn instance_function(name: &str) -> Option<oxr::pfn::VoidFunction> {
+fn instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
     table!(
         name,
         "xrGetInstanceProcAddr" => get_instance_proc_addr,
@@ -507,19 +507,19 @@ fn instance_function(name: &str) -> Option<oxr::pfn::VoidFunction> {
 and the tail of `get_instance_proc_addr` becomes:
 
 ```rust
-    if instance == oxr::Instance::NULL {
-        return oxr::Result::ERROR_HANDLE_INVALID;
+    if instance == xr::Instance::NULL {
+        return xr::Result::ERROR_HANDLE_INVALID;
     }
     if !instance::exists(instance) {
-        return oxr::Result::ERROR_HANDLE_INVALID;
+        return xr::Result::ERROR_HANDLE_INVALID;
     }
 
     match instance_function(name) {
         Some(found) => {
             unsafe { *function = Some(found) };
-            oxr::Result::SUCCESS
+            xr::Result::SUCCESS
         }
-        None => oxr::Result::ERROR_FUNCTION_UNSUPPORTED,
+        None => xr::Result::ERROR_FUNCTION_UNSUPPORTED,
     }
 ```
 
@@ -620,7 +620,7 @@ A few things about the instance are easy to get wrong once sessions and swapchai
 * **`xrDestroyInstance` must be externally synchronized.** The specification puts that requirement on the application. Our registry tolerates concurrent calls anyway, but the application is not allowed to destroy an instance while another thread is inside a call on it.
 * **An instance can be lost, not just destroyed.** If the runtime cannot continue, every non-destroy function has to return `XR_ERROR_INSTANCE_LOST` from then on, and the application is expected to destroy its instance and start again. Nothing can go wrong badly enough to lose an instance yet; once the runtime depends on a device or another process, that changes.
 * **Several instances may exist at once.** Applications do this when they use more than one runtime feature set, or when they restart. The map handles it, and the only shared state is the handle counter.
-* **Handles of different types share no meaning.** An `oxr::Instance` value must never be accepted where an `XrSession` is expected. Since each type gets its own registry, that falls out for free.
+* **Handles of different types share no meaning.** An `xr::Instance` value must never be accepted where an `XrSession` is expected. Since each type gets its own registry, that falls out for free.
 
 ## What is still missing
 

@@ -88,39 +88,39 @@ mod instance;
 use std::mem::size_of;
 use std::sync::Once;
 
-use openxr_sys as oxr;
+use openxr_sys as xr;
 
 /// The version we report for now. Our target is OpenXR 1.1, but we only claim
 /// a version once its features exist. Patch versions do not matter for negotiation.
-pub const SUPPORTED_API_VERSION: oxr::Version = oxr::Version::new(1, 0, 0);
+pub const SUPPORTED_API_VERSION: xr::Version = xr::Version::new(1, 0, 0);
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn xrNegotiateLoaderRuntimeInterface(
-    loader_info: *const oxr::NegotiateLoaderInfo,
-    runtime_request: *mut oxr::NegotiateRuntimeRequest,
-) -> oxr::Result {
+    loader_info: *const xr::NegotiateLoaderInfo,
+    runtime_request: *mut xr::NegotiateRuntimeRequest,
+) -> xr::Result {
     init_logging();
 
     if loader_info.is_null() || runtime_request.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     let loader_info = unsafe { &*loader_info };
     let runtime_request = unsafe { &mut *runtime_request };
 
-    let layout_mismatch = loader_info.struct_type != oxr::LoaderInterfaceStructs::LOADER_INFO
-        || loader_info.struct_version as usize != oxr::LOADER_INFO_STRUCT_VERSION
-        || loader_info.struct_size != size_of::<oxr::NegotiateLoaderInfo>()
-        || runtime_request.struct_type != oxr::LoaderInterfaceStructs::RUNTIME_REQUEST
-        || runtime_request.struct_version as usize != oxr::RUNTIME_INFO_STRUCT_VERSION
-        || runtime_request.struct_size != size_of::<oxr::NegotiateRuntimeRequest>();
+    let layout_mismatch = loader_info.struct_type != xr::LoaderInterfaceStructs::LOADER_INFO
+        || loader_info.struct_version as usize != xr::LOADER_INFO_STRUCT_VERSION
+        || loader_info.struct_size != size_of::<xr::NegotiateLoaderInfo>()
+        || runtime_request.struct_type != xr::LoaderInterfaceStructs::RUNTIME_REQUEST
+        || runtime_request.struct_version as usize != xr::RUNTIME_INFO_STRUCT_VERSION
+        || runtime_request.struct_size != size_of::<xr::NegotiateRuntimeRequest>();
     if layout_mismatch {
         log::error!("loader passed negotiation structures we do not understand");
-        return oxr::Result::ERROR_INITIALIZATION_FAILED;
+        return xr::Result::ERROR_INITIALIZATION_FAILED;
     }
 
-    let interface_version = oxr::CURRENT_LOADER_RUNTIME_VERSION as u32;
+    let interface_version = xr::CURRENT_LOADER_RUNTIME_VERSION as u32;
     if !(loader_info.min_interface_version..=loader_info.max_interface_version).contains(&interface_version) {
-        return oxr::Result::ERROR_INITIALIZATION_FAILED;
+        return xr::Result::ERROR_INITIALIZATION_FAILED;
     }
 
     if !api_version_in_range(
@@ -128,7 +128,7 @@ pub unsafe extern "system" fn xrNegotiateLoaderRuntimeInterface(
         loader_info.max_api_version,
         SUPPORTED_API_VERSION,
     ) {
-        return oxr::Result::ERROR_INITIALIZATION_FAILED;
+        return xr::Result::ERROR_INITIALIZATION_FAILED;
     }
 
     runtime_request.runtime_interface_version = interface_version;
@@ -136,11 +136,11 @@ pub unsafe extern "system" fn xrNegotiateLoaderRuntimeInterface(
     runtime_request.get_instance_proc_addr = Some(dispatch::get_instance_proc_addr);
 
     log::info!("negotiated with the loader, OpenXR {SUPPORTED_API_VERSION}");
-    oxr::Result::SUCCESS
+    xr::Result::SUCCESS
 }
 
 /// Checks `candidate` against an inclusive version range, ignoring patch versions.
-fn api_version_in_range(min: oxr::Version, max: oxr::Version, candidate: oxr::Version) -> bool {
+fn api_version_in_range(min: xr::Version, max: xr::Version, candidate: xr::Version) -> bool {
     let (min, max, candidate) = (
         (min.major(), min.minor()),
         (max.major(), max.minor()),
@@ -158,7 +158,7 @@ The second is the interface version. There is only one version so far (`XR_CURRE
 
 The third is the API version. The loader supports a range, we implement one version, and the ranges have to overlap. Patch versions are ignored here, which is why the helper compares major and minor only.
 
-The version we report is 1.0, not the 1.1 this guide targets. 1.1 is a superset of 1.0, so a 1.0 runtime is valid under both. Reporting 1.1 before the 1.1-only functions exist would send applications looking for entry points we do not have. The constant becomes `oxr::Version::new(1, 1, 0)` in the chapter that adds those functions, and nothing else changes.
+The version we report is 1.0, not the 1.1 this guide targets. 1.1 is a superset of 1.0, so a 1.0 runtime is valid under both. Reporting 1.1 before the 1.1-only functions exist would send applications looking for entry points we do not have. The constant becomes `xr::Version::new(1, 1, 0)` in the chapter that adds those functions, and nothing else changes.
 
 ## Logging
 
@@ -189,13 +189,13 @@ fn init_logging() {
 ```rust
 use std::ffi::c_char;
 
-use openxr_sys as oxr;
-use oxr::Handle;
+use openxr_sys as xr;
+use xr::Handle;
 
 use crate::instance;
 
 /// Turns a function pointer into the untyped pointer the API hands out.
-unsafe fn untyped(pointer: *const ()) -> oxr::pfn::VoidFunction {
+unsafe fn untyped(pointer: *const ()) -> xr::pfn::VoidFunction {
     unsafe { std::mem::transmute(pointer) }
 }
 
@@ -208,7 +208,7 @@ macro_rules! table {
     };
 }
 
-fn pre_instance_function(name: &str) -> Option<oxr::pfn::VoidFunction> {
+fn pre_instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
     table!(
         name,
         "xrEnumerateApiLayerProperties" => instance::enumerate_api_layer_properties,
@@ -218,12 +218,12 @@ fn pre_instance_function(name: &str) -> Option<oxr::pfn::VoidFunction> {
 }
 
 pub unsafe extern "system" fn get_instance_proc_addr(
-    instance: oxr::Instance,
+    instance: xr::Instance,
     name: *const c_char,
-    function: *mut Option<oxr::pfn::VoidFunction>,
-) -> oxr::Result {
+    function: *mut Option<xr::pfn::VoidFunction>,
+) -> xr::Result {
     if name.is_null() || function.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     // Start from "nothing found" so a lookup that fails part way through cannot leave a stale
     // pointer behind.
@@ -231,17 +231,17 @@ pub unsafe extern "system" fn get_instance_proc_addr(
 
     let name = unsafe { std::ffi::CStr::from_ptr(name) };
     let Ok(name) = name.to_str() else {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     };
 
     if let Some(found) = pre_instance_function(name) {
         unsafe { *function = Some(found) };
-        return oxr::Result::SUCCESS;
+        return xr::Result::SUCCESS;
     }
-    if instance == oxr::Instance::NULL {
-        return oxr::Result::ERROR_HANDLE_INVALID;
+    if instance == xr::Instance::NULL {
+        return xr::Result::ERROR_HANDLE_INVALID;
     }
-    oxr::Result::ERROR_FUNCTION_UNSUPPORTED
+    xr::Result::ERROR_FUNCTION_UNSUPPORTED
 }
 ```
 
@@ -260,44 +260,44 @@ The three functions in `pre_instance_function` are the only ones the specificati
 ```rust
 use std::ffi::c_char;
 
-use openxr_sys as oxr;
-use oxr::Handle;
+use openxr_sys as xr;
+use xr::Handle;
 
 pub unsafe extern "system" fn create_instance(
-    create_info: *const oxr::InstanceCreateInfo,
-    instance_out: *mut oxr::Instance,
-) -> oxr::Result {
+    create_info: *const xr::InstanceCreateInfo,
+    instance_out: *mut xr::Instance,
+) -> xr::Result {
     if create_info.is_null() || instance_out.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     log::warn!("xrCreateInstance: not implemented yet, handing out a fake handle");
-    unsafe { *instance_out = oxr::Instance::from_raw(1) };
-    oxr::Result::SUCCESS
+    unsafe { *instance_out = xr::Instance::from_raw(1) };
+    xr::Result::SUCCESS
 }
 
 pub unsafe extern "system" fn enumerate_instance_extension_properties(
     _layer_name: *const c_char,
     _capacity: u32,
     count_out: *mut u32,
-    _properties: *mut oxr::ExtensionProperties,
-) -> oxr::Result {
+    _properties: *mut xr::ExtensionProperties,
+) -> xr::Result {
     if count_out.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     unsafe { *count_out = 0 };
-    oxr::Result::SUCCESS
+    xr::Result::SUCCESS
 }
 
 pub unsafe extern "system" fn enumerate_api_layer_properties(
     _capacity: u32,
     count_out: *mut u32,
-    _properties: *mut oxr::ApiLayerProperties,
-) -> oxr::Result {
+    _properties: *mut xr::ApiLayerProperties,
+) -> xr::Result {
     if count_out.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     unsafe { *count_out = 0 };
-    oxr::Result::SUCCESS
+    xr::Result::SUCCESS
 }
 ```
 

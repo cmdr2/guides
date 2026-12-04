@@ -6,8 +6,8 @@
 
 use std::ffi::c_char;
 
-use openxr_sys as oxr;
-use oxr::Handle;
+use openxr_sys as xr;
+use xr::Handle;
 
 use crate::instance;
 
@@ -16,7 +16,7 @@ use crate::instance;
 /// `PFN_xrVoidFunction` exists for exactly this. Everything the loader receives has one type, and
 /// the loader casts it back to the signature from the specification. The caller is responsible
 /// for handing out a pointer with the right signature under the right name.
-unsafe fn untyped(pointer: *const ()) -> oxr::pfn::VoidFunction {
+unsafe fn untyped(pointer: *const ()) -> xr::pfn::VoidFunction {
     unsafe { std::mem::transmute(pointer) }
 }
 
@@ -31,7 +31,7 @@ macro_rules! table {
 }
 
 /// The three functions an application may call before it has an instance.
-fn pre_instance_function(name: &str) -> Option<oxr::pfn::VoidFunction> {
+fn pre_instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
     table!(
         name,
         "xrEnumerateApiLayerProperties" => instance::enumerate_api_layer_properties,
@@ -41,7 +41,7 @@ fn pre_instance_function(name: &str) -> Option<oxr::pfn::VoidFunction> {
 }
 
 /// Everything else needs a live instance. Functions are added here as chapters implement them.
-fn instance_function(name: &str) -> Option<oxr::pfn::VoidFunction> {
+fn instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
     table!(
         name,
         "xrGetInstanceProcAddr" => get_instance_proc_addr,
@@ -53,12 +53,12 @@ fn instance_function(name: &str) -> Option<oxr::pfn::VoidFunction> {
 }
 
 pub unsafe extern "system" fn get_instance_proc_addr(
-    instance: oxr::Instance,
+    instance: xr::Instance,
     name: *const c_char,
-    function: *mut Option<oxr::pfn::VoidFunction>,
-) -> oxr::Result {
+    function: *mut Option<xr::pfn::VoidFunction>,
+) -> xr::Result {
     if name.is_null() || function.is_null() {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     // Start from "nothing found" so a lookup that fails part way through cannot leave a stale
     // pointer behind.
@@ -66,26 +66,26 @@ pub unsafe extern "system" fn get_instance_proc_addr(
 
     let name = unsafe { std::ffi::CStr::from_ptr(name) };
     let Ok(name) = name.to_str() else {
-        return oxr::Result::ERROR_VALIDATION_FAILURE;
+        return xr::Result::ERROR_VALIDATION_FAILURE;
     };
 
     if let Some(found) = pre_instance_function(name) {
         unsafe { *function = Some(found) };
-        return oxr::Result::SUCCESS;
+        return xr::Result::SUCCESS;
     }
 
-    if instance == oxr::Instance::NULL {
-        return oxr::Result::ERROR_HANDLE_INVALID;
+    if instance == xr::Instance::NULL {
+        return xr::Result::ERROR_HANDLE_INVALID;
     }
     if !instance::exists(instance) {
-        return oxr::Result::ERROR_HANDLE_INVALID;
+        return xr::Result::ERROR_HANDLE_INVALID;
     }
 
     match instance_function(name) {
         Some(found) => {
             unsafe { *function = Some(found) };
-            oxr::Result::SUCCESS
+            xr::Result::SUCCESS
         }
-        None => oxr::Result::ERROR_FUNCTION_UNSUPPORTED,
+        None => xr::Result::ERROR_FUNCTION_UNSUPPORTED,
     }
 }
