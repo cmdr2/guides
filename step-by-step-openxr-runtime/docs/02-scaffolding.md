@@ -9,10 +9,10 @@ Every chapter adds to the same crate, so create it first. Make a folder called `
 ```bash
 mkdir source
 cd source
-cargo init --lib --name oxr --vcs none
+cargo init --lib --name oxr
 ```
 
-`cargo init` works on the current folder, so the crate root is `source/`, the package is called `oxr`, and `src/lib.rs` is where the code goes. `--vcs none` keeps cargo from creating a git repository for you.
+`cargo init` works on the current folder, so the crate root is `source/`, the package is called `oxr`, and `src/lib.rs` is where the code goes.
 
 All paths in the rest of the guide are relative to `source/`, and the library ends up in `source/target/debug/`.
 
@@ -33,7 +33,7 @@ log = "0.4"
 openxr-sys = "0.14"
 ```
 
-`openxr-sys` gives us every OpenXR type, constant and function pointer signature, generated from the official registry. It has no default features enabled, so nothing is linked and nothing is exported; we only use its definitions. That matters, because a runtime must not pull in the loader.
+We've also added a few dependencies. `openxr-sys` gives us every OpenXR type, constant and function pointer signature, generated from the official registry. It has no default features enabled, so nothing is linked and nothing is exported; we only use its definitions. That matters, because a runtime must not pull in the loader.
 
 With `crate-type = ["cdylib"]`, `cargo build` writes a single file: `target/debug/oxr.dll` on Windows, `target/debug/liboxr.so` on Linux, `target/debug/liboxr.dylib` on macOS. Only functions marked with `#[unsafe(no_mangle)]` end up in the symbol table, which is exactly what we want.
 
