@@ -115,28 +115,11 @@ The manifest names differ per platform because the library file names do. On mac
 
 	Nothing in that command works yet. The JSON manifest files are created in [chapter 2](02-scaffolding.md) and `smoke_test.py` in [chapter 3](03-instance.md). Until then there is no runtime to point the loader at.
 
-The smallest useful application is a few lines. This one asks the loader which extensions exist and creates an instance:
-
-```python
-import xr
-
-for extension in xr.enumerate_instance_extension_properties():
-    print(extension.extension_name.decode())
-
-instance = xr.create_instance(xr.InstanceCreateInfo())
-print(xr.get_instance_properties(instance).runtime_name.decode())
-xr.destroy_instance(instance)
-```
-
 The pyopenxr repository also contains a set of complete examples, from `runtime_name.py` (three lines) to a port of Khronos' [`hello_xr`](https://github.com/KhronosGroup/OpenXR-SDK-Source/tree/main/src/tests/hello_xr). They are ordinary OpenXR applications, so they run against any runtime, including ours once it does more than create an instance. Later chapters use them as the real test.
 
 !!! Tip
 
 	Set `XR_LOADER_DEBUG=all` when something goes wrong on the application side. The loader prints what it tried, which manifest it read, and which extension it could not find. It is the equivalent of the Vulkan validation layers, but for discovery and dispatch. Setting it to `none` turns loader errors off entirely, which is useful once your own logging is in place.
-
-!!! Note
-
-	The extensions and API layers an application sees are not necessarily yours. The loader merges what the installed API layers provide with what the runtime reports, so `XR_EXT_debug_utils` can appear in the list even though your runtime never mentioned it, because a validation or dump layer provides it. On a machine with no layers installed, the list is exactly what the runtime reports.
 
 ## Next
 
