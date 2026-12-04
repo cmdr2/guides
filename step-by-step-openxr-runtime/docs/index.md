@@ -1,19 +1,21 @@
 # OpenXR Runtime, step-by-step
 
-This is a step-by-step guide to writing an OpenXR runtime in Rust, from scratch. It starts with an empty crate and a JSON file, and each chapter ends with a library that the [Khronos OpenXR loader](https://registry.khronos.org/OpenXR/specs/1.1/loader.html) loads, negotiates with, and that you can test with an ordinary OpenXR application.
+An OpenXR application never talks to a headset directly. It calls the loader, the loader picks a runtime, and the runtime does the actual talking.
+
+This is a step-by-step guide to writing that runtime in Rust, from scratch. It starts with an empty crate and a JSON file, and each chapter ends with a library that the [Khronos OpenXR loader](https://registry.khronos.org/OpenXR/specs/1.1/loader.html) loads, negotiates with, and that you can test with an ordinary OpenXR application.
 
 The [OpenXR 1.1 specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html) is the reference for everything here: every rule, error code and structure layout comes from it. Functions are also published as separate pages, for example [`xrCreateInstance`](https://registry.khronos.org/OpenXR/specs/1.1/man/html/xrCreateInstance.html).
 
-## What gets written
+## What you write
 
-The runtime side of the API: dispatch, the object model, validation, handles, the session state machine, swapchains, spaces, paths, input, and the graphics bindings. That part is written by hand.
+The runtime side of the OpenXR API: dispatch, instances, validation, handles, the session state machine, swapchains, spaces, paths, input, and the graphics bindings.
 
 The parts that are not specific to a runtime come from crates:
 
-* [openxr-sys](https://docs.rs/openxr-sys) for the `Xr` types, constants and function pointer signatures, generated from the OpenXR registry.
-* [log](https://docs.rs/log) and [env_logger](https://docs.rs/env_logger) so you can see the order in which the loader and the application call you.
+- [openxr-sys](https://docs.rs/openxr-sys) for the `Xr` types, constants and function pointer signatures, generated from the OpenXR registry.
+- [log](https://docs.rs/log) and [env_logger](https://docs.rs/env_logger) so you can see the order in which the loader and the application call you.
 
-The loader itself is not written here, and neither is an application. Applications are used as tests.
+The loader itself is not written here, and neither is an application. Applications are used as tests. [Chapter 1](01-openxr.md) covers how the three fit together and how the loader discovers a runtime.
 
 ## Chapters
 
@@ -44,6 +46,6 @@ On macOS, use `oxr.macos.json` and the Linux command.
 
 ## What you need
 
-* Rust 1.85 or newer, for edition 2024.
-* Python 3 and [`pip install openxr`](https://pypi.org/project/openxr/), which installs [pyopenxr](https://github.com/cmbruns/pyopenxr) together with the Khronos OpenXR loader. That is the application side used for testing, so no headset and no C++ toolchain are needed.
-* Windows, Linux or macOS. The runtime code is platform neutral; only the manifest paths differ, and `XR_RUNTIME_JSON` works the same on all three.
+- Rust 1.85 or newer, for edition 2024.
+- Python 3 and [`pip install openxr`](https://pypi.org/project/openxr/), which installs [pyopenxr](https://github.com/cmbruns/pyopenxr) together with the Khronos OpenXR loader. That is the application side used for testing, so no headset and no C++ toolchain are needed.
+- Windows, Linux or macOS. The runtime code is platform neutral; only the manifest paths differ, and `XR_RUNTIME_JSON` works the same on all three.
