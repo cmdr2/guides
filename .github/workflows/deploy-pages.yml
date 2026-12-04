@@ -1,0 +1,57 @@
+name: Build and deploy guides
+
+# Builds every guide in the repo (any top-level folder with a zensical.toml)
+# with Zensical and publishes them to GitHub Pages:
+#
+#   https://cmdr2.github.io/guides/                     landing page
+#   https://cmdr2.github.io/guides/<guide-slug>/        one folder per guide
+#
+# Note: the repository needs Pages enabled once, with "Source: GitHub Actions"
+# (Settings -> Pages). GITHUB_TOKEN cannot create the Pages site for you.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install Zensical
+        run: pip install zensical==0.1.5
+
+      - name: Build all guides
+        run: python scripts/build_site.py
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: build
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

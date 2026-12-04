@@ -1,0 +1,49 @@
+# OpenXR Runtime, step-by-step
+
+This is a step-by-step guide to writing an OpenXR runtime in Rust, from scratch. It starts with an empty crate and a JSON file, and each chapter ends with a library that the [Khronos OpenXR loader](https://registry.khronos.org/OpenXR/specs/1.1/loader.html) loads, negotiates with, and that you can test with an ordinary OpenXR application.
+
+The [OpenXR 1.1 specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html) is the reference for everything here: every rule, error code and structure layout comes from it. Functions are also published as separate pages, for example [`xrCreateInstance`](https://registry.khronos.org/OpenXR/specs/1.1/man/html/xrCreateInstance.html).
+
+## What gets written
+
+The runtime side of the API: dispatch, the object model, validation, handles, the session state machine, swapchains, spaces, paths, input, and the graphics bindings. That part is written by hand.
+
+The parts that are not specific to a runtime come from crates:
+
+* [openxr-sys](https://docs.rs/openxr-sys) for the `Xr` types, constants and function pointer signatures, generated from the OpenXR registry.
+* [log](https://docs.rs/log) and [env_logger](https://docs.rs/env_logger) so you can see the order in which the loader and the application call you.
+
+The loader itself is not written here, and neither is an application. Applications are used as tests.
+
+## Chapters
+
+1. [OpenXR and the loader](01-openxr.md) - the application, loader and runtime split, how the loader discovers a runtime, and the two functions that connect them.
+2. [Scaffolding](02-scaffolding.md) - the crate, the runtime manifest, runtime negotiation, the dispatch table, and a first instance that does nothing.
+3. [The instance](03-instance.md) - handle bookkeeping, `xrCreateInstance` validation, destroy, instance properties, the two enumeration functions, and result and structure type strings.
+
+Next are the system, sessions, swapchains and the frame loop, spaces, paths, input, and the Vulkan binding, in that order.
+
+## Following along
+
+Chapter 2 creates the folder the rest of the guide works in, `source/`, and every later chapter adds to it. Read the chapters in order, and type the code rather than copying it. It is slower, but it makes you look at the details that go wrong later, such as structure types, handle checks and lengths.
+
+Every chapter ends with the same two commands:
+
+```bash
+cargo build
+XR_RUNTIME_JSON=$PWD/oxr.linux.json python smoke_test.py
+```
+
+On Windows, use `oxr.windows.json` and set the variable from PowerShell:
+
+```powershell
+$env:XR_RUNTIME_JSON = "$PWD\oxr.windows.json"
+```
+
+On macOS, use `oxr.macos.json` and the Linux command.
+
+## What you need
+
+* Rust 1.85 or newer, for edition 2024.
+* Python 3 and [`pip install openxr`](https://pypi.org/project/openxr/), which installs [pyopenxr](https://github.com/cmbruns/pyopenxr) together with the Khronos OpenXR loader. That is the application side used for testing, so no headset and no C++ toolchain are needed.
+* Windows, Linux or macOS. The runtime code is platform neutral; only the manifest paths differ, and `XR_RUNTIME_JSON` works the same on all three.

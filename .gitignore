@@ -1,0 +1,16 @@
+# Site build output produced by scripts/build_site.py
+build/
+
+# Per-guide Zensical build output and cache
+*/site/
+*/.cache/
+
+# Rust build output of the step-by-step-openxr-runtime crate
+*/source/target/
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Python bytecode from scripts/build_site.py
+__pycache__/
