@@ -13,23 +13,25 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// The next handle to hand out, shared by every registry in the process.
+static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
+
 pub struct Registry<T> {
-    next_handle: AtomicU64,
     objects: Mutex<HashMap<u64, Arc<T>>>,
 }
 
 impl<T> Registry<T> {
     pub fn new() -> Self {
         Self {
-            next_handle: AtomicU64::new(0),
             objects: Mutex::new(HashMap::new()),
         }
     }
 
     /// Stores the object and returns the handle applications will use to refer to it.
     pub fn insert(&self, object: T) -> u64 {
+        // One counter for every type of object, so no two live handles are ever equal.
         // Handles are never reused, so a stale handle can never point at a newer object.
-        let handle = self.next_handle.fetch_add(1, Ordering::Relaxed) + 1;
+        let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
         self.objects.lock().unwrap().insert(handle, Arc::new(object));
         handle
     }
@@ -55,11 +57,13 @@ A boxed pointer cast to `u64` would be simpler, and it is a common shortcut, but
 
 Objects live behind `Arc` so a lookup can drop the lock and keep working. Most OpenXR functions are free-threaded, so several application threads can be inside calls on the same object, and a function must not hold the registry lock for its whole duration.
 
-The counter starts at zero, so the first handle is 1. Zero is `XR_NULL_HANDLE` and `get` and `remove` refuse it explicitly.
+The counter has to be shared by every registry, not kept inside one. Section 2.11 of the [specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#handles) is explicit: handles that have not been destroyed are unique for a given application process. If each type counted on its own, the first instance and the first session would both be 1, and the application could pass one where the other is expected. One static counter for the process makes every value belong to exactly one live object, whatever its type.
+
+The counter starts at one, so the first handle is 1. Zero is `XR_NULL_HANDLE` and `get` and `remove` refuse it explicitly.
 
 !!! Note
 
-	Later chapters add one registry per object type: systems, sessions, spaces, swapchains, actions. The `Registry<T>` here is not generic for show.
+	Later chapters add one registry per object type: sessions, spaces, swapchains, actions. All of them draw from `NEXT_HANDLE`. System ids and paths are atoms rather than handles, so they are numbered separately and have their own rules.
 
 ## Strings
 
@@ -620,7 +624,7 @@ A few things about the instance are easy to get wrong once sessions and swapchai
 * **`xrDestroyInstance` must be externally synchronized.** The specification puts that requirement on the application. Our registry tolerates concurrent calls anyway, but the application is not allowed to destroy an instance while another thread is inside a call on it.
 * **An instance can be lost, not just destroyed.** If the runtime cannot continue, every non-destroy function has to return `XR_ERROR_INSTANCE_LOST` from then on, and the application is expected to destroy its instance and start again. Nothing can go wrong badly enough to lose an instance yet; once the runtime depends on a device or another process, that changes.
 * **Several instances may exist at once.** Applications do this when they use more than one runtime feature set, or when they restart. The map handles it, and the only shared state is the handle counter.
-* **Handles of different types share no meaning.** An `xr::Instance` value must never be accepted where an `XrSession` is expected. Since each type gets its own registry, that falls out for free.
+* **Handles of different types share no meaning.** An `xr::Instance` value must never be accepted where an `XrSession` is expected. Each type has its own registry, so a value that belongs to another type is simply not in this map and is rejected with `XR_ERROR_HANDLE_INVALID`. The shared counter is what makes that safe rather than lucky: no live value is ever in two registries at once, so a wrong-type handle cannot pass by accident.
 
 ## What is still missing
 
