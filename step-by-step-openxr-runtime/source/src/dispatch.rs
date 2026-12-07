@@ -76,18 +76,15 @@ pub unsafe extern "system" fn get_instance_proc_addr(
         return xr::Result::SUCCESS;
     }
 
-    if instance == xr::Instance::NULL {
-        return xr::Result::ERROR_HANDLE_INVALID;
-    }
-    if !instance::exists(instance) {
+    // NULL is not in the registry, so one check covers "no instance" and "not our instance".
+    if instance == xr::Instance::NULL || !instance::exists(instance) {
         return xr::Result::ERROR_HANDLE_INVALID;
     }
 
-    match instance_function(name) {
-        Some(found) => {
-            unsafe { *function = Some(found) };
-            xr::Result::SUCCESS
-        }
-        None => xr::Result::ERROR_FUNCTION_UNSUPPORTED,
-    }
+    let Some(found) = instance_function(name) else {
+        return xr::Result::ERROR_FUNCTION_UNSUPPORTED;
+    };
+
+    unsafe { *function = Some(found) };
+    xr::Result::SUCCESS
 }

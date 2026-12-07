@@ -490,29 +490,22 @@ fn instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
 and the tail of `get_instance_proc_addr` becomes:
 
 ```rust
-    if instance == xr::Instance::NULL {
-        return xr::Result::ERROR_HANDLE_INVALID;
-    }
-    if !instance::exists(instance) {
+    // NULL is not in the registry, so one check covers "no instance" and "not our instance".
+    if instance == xr::Instance::NULL || !instance::exists(instance) {
         return xr::Result::ERROR_HANDLE_INVALID;
     }
 
-    match instance_function(name) {
-        Some(found) => {
-            unsafe { *function = Some(found) };
-            xr::Result::SUCCESS
-        }
-        None => xr::Result::ERROR_FUNCTION_UNSUPPORTED,
-    }
+    let Some(found) = instance_function(name) else {
+        return xr::Result::ERROR_FUNCTION_UNSUPPORTED;
+    };
+
+    unsafe { *function = Some(found) };
+    xr::Result::SUCCESS
 ```
 
-The order matters. Names that work without an instance are answered first, so an application that calls `xrEnumerateInstanceExtensionProperties` with a valid instance still gets the pointer. Only then do we reject a null handle, and only then do we ask the instance table.
+The order matters. Names that work without an instance are answered first, so an application that calls `xrEnumerateInstanceExtensionProperties` with a valid instance still gets the pointer. Only then do we reject a null or foreign handle, and only then do we ask the instance table.
 
 `xrGetInstanceProcAddr` is in the table as well, which it was not in the previous step. The loader never asks for it, because it already has the pointer from the negotiation, but an application that resolves its own functions calls it with a valid instance and expects an answer.
-
-A handle that is not null but not ours returns `XR_ERROR_HANDLE_INVALID`. The specification calls the result undefined for that case, which leaves us free to choose the most useful answer, and an application that passes a garbage handle wants to know.
-
-A name we do not implement returns `XR_ERROR_FUNCTION_UNSUPPORTED`. Note that this is also what an extension function must return when its extension was not enabled for this instance; keeping one code path for "unknown name" and "known name, extension not enabled" is fine as long as we do not hand out a pointer.
 
 ## Build and test
 
