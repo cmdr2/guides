@@ -45,9 +45,9 @@ impl<T> Registry<T> {
     }
 }
 
-/// Reads a null-terminated string from a fixed-size array coming from the application.
+/// Reads a null-terminated string from a fixed-size array.
 ///
-/// The application promises a terminator, so the caller has to treat this as unsafe.
+/// The array must contain a terminator, so the caller has to treat this as unsafe.
 pub unsafe fn read_string<const N: usize>(array: &[c_char; N]) -> String {
     if array[0] == 0 {
         return String::new();
@@ -56,19 +56,19 @@ pub unsafe fn read_string<const N: usize>(array: &[c_char; N]) -> String {
     String::from_utf8_lossy(c_string.to_bytes()).into_owned()
 }
 
-/// Reads an array of `count` null-terminated strings, as used for extension and layer names.
-pub unsafe fn read_string_list(names: *const *const c_char, count: u32) -> Vec<String> {
-    if names.is_null() || count == 0 {
+/// Reads `count` null-terminated strings from an array of pointers.
+pub unsafe fn read_string_list(strings: *const *const c_char, count: u32) -> Vec<String> {
+    if strings.is_null() || count == 0 {
         return Vec::new();
     }
     (0..count as usize)
         .map(|i| {
-            let name = unsafe { *names.add(i) };
-            if name.is_null() {
+            let s = unsafe { *strings.add(i) };
+            if s.is_null() {
                 String::new()
             } else {
-                let name = unsafe { CStr::from_ptr(name) };
-                String::from_utf8_lossy(name.to_bytes()).into_owned()
+                let s = unsafe { CStr::from_ptr(s) };
+                String::from_utf8_lossy(s.to_bytes()).into_owned()
             }
         })
         .collect()
@@ -76,8 +76,7 @@ pub unsafe fn read_string_list(names: *const *const c_char, count: u32) -> Vec<S
 
 /// Copies `text` into a buffer and always terminates it.
 ///
-/// Longer text is truncated. That is what the specification asks for when the caller's buffer
-/// is too small for the value we have.
+/// Text that does not fit is truncated.
 pub fn write_string(buffer: &mut [c_char], text: &str) {
     let length = text.len().min(buffer.len().saturating_sub(1));
     for (i, byte) in text.as_bytes().iter().take(length).enumerate() {

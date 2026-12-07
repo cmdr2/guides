@@ -107,7 +107,7 @@ pub unsafe extern "system" fn create_instance(
         "xrCreateInstance: \"{}\" {} (OpenXR {}), engine \"{}\" {}, extensions {:?}",
         application_name,
         application_info.application_version,
-        application_info.api_version,
+        requested_version,
         engine_name,
         application_info.engine_version,
         extensions,
@@ -176,7 +176,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     let total = SUPPORTED_EXTENSIONS.len();
     unsafe { *count_out = total as u32 };
 
-    // A capacity of zero is how applications ask how much room they need.
+    // capacity == 0 is an app asking for the count
     if capacity == 0 {
         return xr::Result::SUCCESS;
     }
@@ -184,8 +184,12 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
-    let count = (capacity as usize).min(total);
-    for (index, extension) in SUPPORTED_EXTENSIONS.iter().take(count).enumerate() {
+    let count = capacity as usize;
+    if count < total {
+        return xr::Result::ERROR_SIZE_INSUFFICIENT;
+    }
+
+    for (index, extension) in SUPPORTED_EXTENSIONS.iter().enumerate() {
         let entry = unsafe { &mut *properties.add(index) };
         entry.ty = xr::ExtensionProperties::TYPE;
         entry.next = std::ptr::null_mut();
@@ -193,11 +197,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
         utils::write_string(&mut entry.extension_name, extension);
     }
 
-    if (capacity as usize) < total {
-        xr::Result::ERROR_SIZE_INSUFFICIENT
-    } else {
-        xr::Result::SUCCESS
-    }
+    xr::Result::SUCCESS
 }
 
 pub unsafe extern "system" fn enumerate_api_layer_properties(

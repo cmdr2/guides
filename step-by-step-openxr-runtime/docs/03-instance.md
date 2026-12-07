@@ -68,12 +68,20 @@ The counter starts at one, so the first handle is 1. Zero is `XR_NULL_HANDLE` an
 
 ## Strings
 
-OpenXR passes short strings in fixed-size arrays, not pointers, and always with a terminator. Three helpers cover every case: `read_string` for one array, `read_string_list` for an array of pointers, and `write_string` for writing into an array. They belong next to the registry, in the same `src/utils.rs`, so the crate has one place for the small conversions every chapter needs. Add `use std::ffi::{CStr, c_char};` to the imports at the top of the file, and these three functions below the registry:
+OpenXR passes short strings in fixed-size arrays, not pointers, and always with a terminator. Three helpers cover every case: `read_string` for one array, `read_string_list` for an array of pointers, and `write_string` for writing into an array. They belong next to the registry, in the same `src/utils.rs`, so the crate has one place for the small conversions every chapter needs.
+
+First the import, at the top of the file:
 
 ```rust
-/// Reads a null-terminated string from a fixed-size array coming from the application.
+use std::ffi::{CStr, c_char};
+```
+
+Then the three functions, below the registry:
+
+```rust
+/// Reads a null-terminated string from a fixed-size array.
 ///
-/// The application promises a terminator, so the caller has to treat this as unsafe.
+/// The array must contain a terminator, so the caller has to treat this as unsafe.
 pub unsafe fn read_string<const N: usize>(array: &[c_char; N]) -> String {
     if array[0] == 0 {
         return String::new();
@@ -82,19 +90,19 @@ pub unsafe fn read_string<const N: usize>(array: &[c_char; N]) -> String {
     String::from_utf8_lossy(c_string.to_bytes()).into_owned()
 }
 
-/// Reads an array of `count` null-terminated strings, as used for extension and layer names.
-pub unsafe fn read_string_list(names: *const *const c_char, count: u32) -> Vec<String> {
-    if names.is_null() || count == 0 {
+/// Reads `count` null-terminated strings from an array of pointers.
+pub unsafe fn read_string_list(strings: *const *const c_char, count: u32) -> Vec<String> {
+    if strings.is_null() || count == 0 {
         return Vec::new();
     }
     (0..count as usize)
         .map(|i| {
-            let name = unsafe { *names.add(i) };
-            if name.is_null() {
+            let s = unsafe { *strings.add(i) };
+            if s.is_null() {
                 String::new()
             } else {
-                let name = unsafe { CStr::from_ptr(name) };
-                String::from_utf8_lossy(name.to_bytes()).into_owned()
+                let s = unsafe { CStr::from_ptr(s) };
+                String::from_utf8_lossy(s.to_bytes()).into_owned()
             }
         })
         .collect()
@@ -102,8 +110,7 @@ pub unsafe fn read_string_list(names: *const *const c_char, count: u32) -> Vec<S
 
 /// Copies `text` into a buffer and always terminates it.
 ///
-/// Longer text is truncated. That is what the specification asks for when the caller's buffer
-/// is too small for the value we have.
+/// Text that does not fit is truncated.
 pub fn write_string(buffer: &mut [c_char], text: &str) {
     let length = text.len().min(buffer.len().saturating_sub(1));
     for (i, byte) in text.as_bytes().iter().take(length).enumerate() {
@@ -159,9 +166,7 @@ Two things to notice.
 
 The struct stores what the application asked for, as owned Rust values, not as the pointers the application passed in. Pointers into `XrInstanceCreateInfo` are only valid for the duration of the call, and the application is free to reuse that memory the moment we return.
 
-The `#[allow(dead_code)]` is honest: nothing reads `engine_name` or `enabled_extensions` yet. They exist because the instance is supposed to record the creation parameters, and the chapters that need them are coming.
-
-The alias earns its keep here, because two things in this file are called `Instance`. `xr::Instance` is the OpenXR handle, and `Instance` on its own is the struct we just defined. `Handle` is a trait rather than a type. It supplies `NULL`, `from_raw` and `into_raw` for every handle, so it has to be in scope.
+The `#[allow(dead_code)]` is required right now because nothing reads `engine_name` or `enabled_extensions` yet. They exist because the instance is supposed to record the creation parameters, and the chapters that need them are coming.
 
 We also need two constants in `src/lib.rs`, next to `SUPPORTED_API_VERSION`:
 
@@ -256,7 +261,7 @@ pub unsafe extern "system" fn create_instance(
         "xrCreateInstance: \"{}\" {} (OpenXR {}), engine \"{}\" {}, extensions {:?}",
         application_name,
         application_info.application_version,
-        application_info.api_version,
+        requested_version,
         engine_name,
         application_info.engine_version,
         extensions,
@@ -305,8 +310,6 @@ pub unsafe extern "system" fn destroy_instance(instance: xr::Instance) -> xr::Re
 
 Removing the entry is all that is needed, because everything the instance owns will hang off it once later chapters exist, and dropping the instance drops them. Handles the application still holds become invalid at the same moment, which is what the specification says: destroying a parent destroys all of its children.
 
-`XR_ERROR_HANDLE_INVALID` for an unknown handle is not just politeness. An application that double-destroys an instance has a bug, and it should find out immediately rather than after the runtime has corrupted its own bookkeeping.
-
 ## Instance properties
 
 ```rust
@@ -333,11 +336,11 @@ pub unsafe extern "system" fn get_instance_properties(
 }
 ```
 
-This is the one function an application calls to find out what it is running on, so it also has to be the one place where the name is guaranteed to be filled in. The fields are written after the checks, so a failed call never leaves half a string behind.
+The application calls this function to find out what it is running on.
 
 ## Enumerating extensions
 
-`xrEnumerateInstanceExtensionProperties` is the first function in the guide that returns a list, and lists in OpenXR use the same pattern everywhere:
+`xrEnumerateInstanceExtensionProperties` is the first function in the guide that returns a list, and lists in OpenXR use the same pattern everywhere. The application calls the function twice: once with a capacity of zero to learn the count, and once with a buffer big enough to hold the entries.
 
 ```rust
 pub unsafe extern "system" fn enumerate_instance_extension_properties(
@@ -359,7 +362,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     let total = SUPPORTED_EXTENSIONS.len();
     unsafe { *count_out = total as u32 };
 
-    // A capacity of zero is how applications ask how much room they need.
+    // capacity == 0 is an app asking for the count
     if capacity == 0 {
         return xr::Result::SUCCESS;
     }
@@ -367,8 +370,12 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
-    let count = (capacity as usize).min(total);
-    for (index, extension) in SUPPORTED_EXTENSIONS.iter().take(count).enumerate() {
+    let count = capacity as usize;
+    if count < total {
+        return xr::Result::ERROR_SIZE_INSUFFICIENT;
+    }
+
+    for (index, extension) in SUPPORTED_EXTENSIONS.iter().enumerate() {
         let entry = unsafe { &mut *properties.add(index) };
         entry.ty = xr::ExtensionProperties::TYPE;
         entry.next = std::ptr::null_mut();
@@ -376,19 +383,13 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
         utils::write_string(&mut entry.extension_name, extension);
     }
 
-    if (capacity as usize) < total {
-        xr::Result::ERROR_SIZE_INSUFFICIENT
-    } else {
-        xr::Result::SUCCESS
-    }
+    xr::Result::SUCCESS
 }
 ```
 
-The count is written in both passes, which is what the [two-call idiom](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#fundamentals-buffer-size-parameters) requires. A capacity that is too small still fills what fits and then returns `XR_ERROR_SIZE_INSUFFICIENT`, so an application that guessed wrong learns the real count from the same call.
+The count is written in both passes, which is what the [two-call idiom](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#fundamentals-buffer-size-parameters) requires. A capacity that is too small returns `XR_ERROR_SIZE_INSUFFICIENT`.
 
 `layerName` is the reason this function looks fussier than it needs to be. Extensions can come from the runtime or from an API layer, and we ship no layers, so any non-null layer name is answered with `XR_ERROR_API_LAYER_NOT_PRESENT`. That is also why we return zero extensions today: the graphics chapters will put `XR_KHR_vulkan_enable` and friends into `SUPPORTED_EXTENSIONS`, and the function will start reporting them without further changes.
-
-Each entry has to have its `type` and `next` set. An application that walks the returned array and finds a structure type it does not recognise is entitled to skip it, and a zero there would look like an unknown structure.
 
 `xrEnumerateApiLayerProperties` follows the same shape with nothing to report:
 
@@ -408,8 +409,6 @@ pub unsafe extern "system" fn enumerate_api_layer_properties(
     xr::Result::SUCCESS
 }
 ```
-
-You will not see this one being called. The loader answers it itself, which is why the list of API layers an application sees contains the loader's layers and none of ours.
 
 ## Results and structure types as strings
 
