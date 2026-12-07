@@ -14,3 +14,6 @@ Thumbs.db
 
 # Python bytecode from scripts/build_site.py
 __pycache__/
+
+# Downloaded tutorial text used as training data
+examples/

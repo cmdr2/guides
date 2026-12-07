@@ -21,3 +21,6 @@ Live preview of one guide:
 ```bash
 cd step-by-step-vulkan && zensical serve
 ```
+
+## OpenXR Runtime guide
+The OpenXR 1.1 spec is present at ../xrspec.html
