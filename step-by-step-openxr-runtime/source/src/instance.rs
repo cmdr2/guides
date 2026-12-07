@@ -9,8 +9,7 @@ use std::sync::LazyLock;
 use openxr_sys as xr;
 use xr::Handle;
 
-use crate::registry::Registry;
-use crate::strings;
+use crate::utils::{self, Registry};
 use crate::{RUNTIME_NAME, RUNTIME_VERSION, SUPPORTED_API_VERSION};
 
 /// The extensions this runtime can enable. Empty until the graphics chapters add some.
@@ -59,12 +58,12 @@ pub unsafe extern "system" fn create_instance(
     }
 
     let application_info = &create_info.application_info;
-    let application_name = unsafe { strings::read(&application_info.application_name) };
+    let application_name = unsafe { utils::read_string(&application_info.application_name) };
     if application_name.is_empty() {
         log::error!("xrCreateInstance: the application name must not be empty");
         return xr::Result::ERROR_NAME_INVALID;
     }
-    let engine_name = unsafe { strings::read(&application_info.engine_name) };
+    let engine_name = unsafe { utils::read_string(&application_info.engine_name) };
 
     // We only implement OpenXR 1.0, so an application asking for 1.1 has to be turned away.
     let requested_version = application_info.api_version;
@@ -79,7 +78,7 @@ pub unsafe extern "system" fn create_instance(
 
     // We do not implement any API layers, so we cannot honour a request for one.
     let layers = unsafe {
-        strings::read_list(
+        utils::read_string_list(
             create_info.enabled_api_layer_names,
             create_info.enabled_api_layer_count,
         )
@@ -92,7 +91,7 @@ pub unsafe extern "system" fn create_instance(
     // Extensions are enabled at instance creation. Asking for one we do not have is an error,
     // not a warning: the application would call functions that do not exist later on.
     let extensions = unsafe {
-        strings::read_list(
+        utils::read_string_list(
             create_info.enabled_extension_names,
             create_info.enabled_extension_count,
         )
@@ -154,7 +153,7 @@ pub unsafe extern "system" fn get_instance_properties(
     }
 
     properties.runtime_version = RUNTIME_VERSION;
-    strings::write(&mut properties.runtime_name, RUNTIME_NAME);
+    utils::write_string(&mut properties.runtime_name, RUNTIME_NAME);
     xr::Result::SUCCESS
 }
 
@@ -191,7 +190,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
         entry.ty = xr::ExtensionProperties::TYPE;
         entry.next = std::ptr::null_mut();
         entry.extension_version = 1;
-        strings::write(&mut entry.extension_name, extension);
+        utils::write_string(&mut entry.extension_name, extension);
     }
 
     if (capacity as usize) < total {
@@ -229,7 +228,7 @@ pub unsafe extern "system" fn result_to_string(
     }
 
     let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_RESULT_STRING_SIZE) };
-    strings::write(buffer, &result_name(value));
+    utils::write_string(buffer, &result_name(value));
     xr::Result::SUCCESS
 }
 
@@ -246,7 +245,7 @@ pub unsafe extern "system" fn structure_type_to_string(
     }
 
     let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_STRUCTURE_NAME_SIZE) };
-    strings::write(buffer, &structure_type_name(value));
+    utils::write_string(buffer, &structure_type_name(value));
     xr::Result::SUCCESS
 }
 

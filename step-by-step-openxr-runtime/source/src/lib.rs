@@ -5,8 +5,7 @@
 
 mod dispatch;
 mod instance;
-mod registry;
-mod strings;
+mod utils;
 
 use std::mem::size_of;
 use std::sync::Once;

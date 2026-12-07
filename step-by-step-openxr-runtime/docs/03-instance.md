@@ -6,7 +6,7 @@ Last step we answered the loader with a fake handle. Now we make the instance re
 
 Every OpenXR object is referred to by a 64-bit handle, and the specification says nothing about what is inside one. Two rules follow. The runtime has to tell its own handles apart, so a stale or made-up handle can be rejected with `XR_ERROR_HANDLE_INVALID`. And handle values must not be reused, so that an old handle can never silently point at a new object.
 
-A registry does both. Create `src/registry.rs`:
+A registry does both. Create `src/utils.rs` and start with the registry:
 
 ```rust
 use std::collections::HashMap;
@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 /// The next handle to hand out, shared by every registry in the process.
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 
+/// Maps handles to objects, so a handle we did not hand out can be rejected.
 pub struct Registry<T> {
     objects: Mutex<HashMap<u64, Arc<T>>>,
 }
@@ -67,15 +68,13 @@ The counter starts at one, so the first handle is 1. Zero is `XR_NULL_HANDLE` an
 
 ## Strings
 
-OpenXR passes short strings in fixed-size arrays, not pointers, and always with a terminator. Three helpers cover every case: reading from an array, reading an array of pointers, and writing into an array. Create `src/strings.rs`:
+OpenXR passes short strings in fixed-size arrays, not pointers, and always with a terminator. Three helpers cover every case: `read_string` for one array, `read_string_list` for an array of pointers, and `write_string` for writing into an array. They belong next to the registry, in the same `src/utils.rs`, so the crate has one place for the small conversions every chapter needs. Add `use std::ffi::{CStr, c_char};` to the imports at the top of the file, and these three functions below the registry:
 
 ```rust
-use std::ffi::{CStr, c_char};
-
 /// Reads a null-terminated string from a fixed-size array coming from the application.
 ///
 /// The application promises a terminator, so the caller has to treat this as unsafe.
-pub unsafe fn read<const N: usize>(array: &[c_char; N]) -> String {
+pub unsafe fn read_string<const N: usize>(array: &[c_char; N]) -> String {
     if array[0] == 0 {
         return String::new();
     }
@@ -84,7 +83,7 @@ pub unsafe fn read<const N: usize>(array: &[c_char; N]) -> String {
 }
 
 /// Reads an array of `count` null-terminated strings, as used for extension and layer names.
-pub unsafe fn read_list(names: *const *const c_char, count: u32) -> Vec<String> {
+pub unsafe fn read_string_list(names: *const *const c_char, count: u32) -> Vec<String> {
     if names.is_null() || count == 0 {
         return Vec::new();
     }
@@ -105,7 +104,7 @@ pub unsafe fn read_list(names: *const *const c_char, count: u32) -> Vec<String> 
 ///
 /// Longer text is truncated. That is what the specification asks for when the caller's buffer
 /// is too small for the value we have.
-pub fn write(buffer: &mut [c_char], text: &str) {
+pub fn write_string(buffer: &mut [c_char], text: &str) {
     let length = text.len().min(buffer.len().saturating_sub(1));
     for (i, byte) in text.as_bytes().iter().take(length).enumerate() {
         buffer[i] = *byte as c_char;
@@ -127,8 +126,7 @@ use std::sync::LazyLock;
 use openxr_sys as xr;
 use xr::Handle;
 
-use crate::registry::Registry;
-use crate::strings;
+use crate::utils::{self, Registry};
 use crate::{RUNTIME_NAME, RUNTIME_VERSION, SUPPORTED_API_VERSION};
 
 /// The extensions this runtime can enable. Empty until the graphics chapters add some.
@@ -173,11 +171,10 @@ pub const RUNTIME_NAME: &str = "demo-runtime";
 pub const RUNTIME_VERSION: xr::Version = xr::Version::new(0, 1, 0);
 ```
 
-And the two new modules:
+And the new module, in `src/lib.rs`:
 
 ```rust
-mod registry;
-mod strings;
+mod utils;
 ```
 
 !!! Tip
@@ -210,12 +207,12 @@ pub unsafe extern "system" fn create_instance(
     }
 
     let application_info = &create_info.application_info;
-    let application_name = unsafe { strings::read(&application_info.application_name) };
+    let application_name = unsafe { utils::read_string(&application_info.application_name) };
     if application_name.is_empty() {
         log::error!("xrCreateInstance: the application name must not be empty");
         return xr::Result::ERROR_NAME_INVALID;
     }
-    let engine_name = unsafe { strings::read(&application_info.engine_name) };
+    let engine_name = unsafe { utils::read_string(&application_info.engine_name) };
 
     // We report OpenXR 1.0 for now, so an application asking for 1.1 has to be turned away.
     let requested_version = application_info.api_version;
@@ -230,7 +227,7 @@ pub unsafe extern "system" fn create_instance(
 
     // We do not implement any API layers, so we cannot honour a request for one.
     let layers = unsafe {
-        strings::read_list(
+        utils::read_string_list(
             create_info.enabled_api_layer_names,
             create_info.enabled_api_layer_count,
         )
@@ -243,7 +240,7 @@ pub unsafe extern "system" fn create_instance(
     // Extensions are enabled at instance creation. Asking for one we do not have is an error,
     // not a warning: the application would call functions that do not exist later on.
     let extensions = unsafe {
-        strings::read_list(
+        utils::read_string_list(
             create_info.enabled_extension_names,
             create_info.enabled_extension_count,
         )
@@ -331,7 +328,7 @@ pub unsafe extern "system" fn get_instance_properties(
     }
 
     properties.runtime_version = RUNTIME_VERSION;
-    strings::write(&mut properties.runtime_name, RUNTIME_NAME);
+    utils::write_string(&mut properties.runtime_name, RUNTIME_NAME);
     xr::Result::SUCCESS
 }
 ```
@@ -376,7 +373,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
         entry.ty = xr::ExtensionProperties::TYPE;
         entry.next = std::ptr::null_mut();
         entry.extension_version = 1;
-        strings::write(&mut entry.extension_name, extension);
+        utils::write_string(&mut entry.extension_name, extension);
     }
 
     if (capacity as usize) < total {
@@ -432,7 +429,7 @@ pub unsafe extern "system" fn result_to_string(
     }
 
     let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_RESULT_STRING_SIZE) };
-    strings::write(buffer, &result_name(value));
+    utils::write_string(buffer, &result_name(value));
     xr::Result::SUCCESS
 }
 ```
@@ -453,7 +450,7 @@ pub unsafe extern "system" fn structure_type_to_string(
     }
 
     let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_STRUCTURE_NAME_SIZE) };
-    strings::write(buffer, &structure_type_name(value));
+    utils::write_string(buffer, &structure_type_name(value));
     xr::Result::SUCCESS
 }
 ```
