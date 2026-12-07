@@ -19,7 +19,7 @@ The crate the guide produces is in `source/`. To run it without following along:
 ```bash
 cd source
 cargo build
-XR_RUNTIME_JSON=$PWD/demo-runtime.linux.json python smoke_test.py
+XR_RUNTIME_JSON=$PWD/demo-runtime.linux.json python test.py
 ```
 
 On macOS use `demo-runtime.macos.json`, and on Windows set the variable from PowerShell. The test application needs `pip install openxr`, which brings the Khronos loader with it.

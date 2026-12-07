@@ -65,7 +65,7 @@ The specification is organised by object. So is this guide, roughly:
 | Spec chapter | What lives there | Chapter |
 | --- | --- | --- |
 | [3. API Initialization](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#api-initialization) | negotiation, `xrGetInstanceProcAddr` | [2. Scaffolding](02-scaffolding.md) |
-| [4. Instance](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#instance) | `XrInstance` lifecycle, properties, enum strings | [3. The instance](03-instance.md) |
+| [4. Instance](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#instance) | `XrInstance` lifecycle, properties, enum strings | [3. Scaffolding, part 2](03-scaffolding-2.md), [4. The instance](04-instance.md) |
 | [5. System](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#system) | form factors, `XrSystemId`, system properties | later |
 | [6. Paths](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#semantic-paths) | `XrPath`, the `/user/hand/left` tree | later |
 | [7. Spaces](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#spaces) | reference spaces, `xrLocateSpace` | later |
@@ -95,18 +95,18 @@ You need something on the application side. The quickest option is [pyopenxr](ht
 pip install openxr
 ```
 
-Once you've written a minimal runtime in [chapter 2](02-scaffolding.md) and [chapter 3](03-instance.md), point `pyopenxr` at your runtime and run something:
+Once you've written a minimal runtime in [chapter 2](02-scaffolding.md) and [chapter 4](04-instance.md), point `pyopenxr` at your runtime and run something:
 
 ```bash
 # Linux
 export XR_RUNTIME_JSON=$PWD/demo-runtime.linux.json
-python smoke_test.py
+python test.py
 ```
 
 ```powershell
 # Windows PowerShell
 $env:XR_RUNTIME_JSON = "$PWD\demo-runtime.windows.json"
-python smoke_test.py
+python test.py
 ```
 
 The manifest names differ per platform because the library file names do. On macOS use `demo-runtime.macos.json` with the same commands as on Linux.

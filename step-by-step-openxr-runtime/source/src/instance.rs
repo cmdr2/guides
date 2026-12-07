@@ -22,8 +22,8 @@ const SUPPORTED_EXTENSIONS: &[&str] = &[];
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct Instance {
-    pub application_name: String,
-    pub application_version: u32,
+    pub app_name: String,
+    pub app_version: u32,
     pub engine_name: String,
     pub engine_version: u32,
     pub api_version: xr::Version,
@@ -57,16 +57,16 @@ pub unsafe extern "system" fn create_instance(
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
-    let application_info = &create_info.application_info;
-    let application_name = unsafe { utils::read_string(&application_info.application_name) };
-    if application_name.is_empty() {
+    let app_info = &create_info.application_info;
+    let app_name = unsafe { utils::read_string(&app_info.application_name) };
+    if app_name.is_empty() {
         log::error!("xrCreateInstance: the application name must not be empty");
         return xr::Result::ERROR_NAME_INVALID;
     }
-    let engine_name = unsafe { utils::read_string(&application_info.engine_name) };
+    let engine_name = unsafe { utils::read_string(&app_info.engine_name) };
 
     // We only implement OpenXR 1.0, so an application asking for 1.1 has to be turned away.
-    let requested_version = application_info.api_version;
+    let requested_version = app_info.api_version;
     if requested_version.major() != SUPPORTED_API_VERSION.major()
         || requested_version.minor() > SUPPORTED_API_VERSION.minor()
     {
@@ -105,19 +105,19 @@ pub unsafe extern "system" fn create_instance(
 
     log::info!(
         "xrCreateInstance: \"{}\" {} (OpenXR {}), engine \"{}\" {}, extensions {:?}",
-        application_name,
-        application_info.application_version,
+        app_name,
+        app_info.application_version,
         requested_version,
         engine_name,
-        application_info.engine_version,
+        app_info.engine_version,
         extensions,
     );
 
     let instance = Instance {
-        application_name,
-        application_version: application_info.application_version,
+        app_name,
+        app_version: app_info.application_version,
         engine_name,
-        engine_version: application_info.engine_version,
+        engine_version: app_info.engine_version,
         api_version: requested_version,
         enabled_extensions: extensions,
     };
@@ -198,66 +198,4 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     }
 
     xr::Result::SUCCESS
-}
-
-pub unsafe extern "system" fn result_to_string(
-    instance: xr::Instance,
-    value: xr::Result,
-    buffer: *mut c_char,
-) -> xr::Result {
-    if buffer.is_null() {
-        return xr::Result::ERROR_VALIDATION_FAILURE;
-    }
-    if !exists(instance) {
-        return xr::Result::ERROR_HANDLE_INVALID;
-    }
-
-    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_RESULT_STRING_SIZE) };
-    utils::write_string(buffer, &result_name(value));
-    xr::Result::SUCCESS
-}
-
-pub unsafe extern "system" fn structure_type_to_string(
-    instance: xr::Instance,
-    value: xr::StructureType,
-    buffer: *mut c_char,
-) -> xr::Result {
-    if buffer.is_null() {
-        return xr::Result::ERROR_VALIDATION_FAILURE;
-    }
-    if !exists(instance) {
-        return xr::Result::ERROR_HANDLE_INVALID;
-    }
-
-    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_STRUCTURE_NAME_SIZE) };
-    utils::write_string(buffer, &structure_type_name(value));
-    xr::Result::SUCCESS
-}
-
-/// Turns a result code into a string.
-///
-/// The specification asks for the literal name of the value, and for a generic name when the
-/// value is not one it defines: `XR_UNKNOWN_SUCCESS_` or `XR_UNKNOWN_FAILURE_` plus the number.
-fn result_name(value: xr::Result) -> String {
-    // openxr-sys knows the name of every result code and prints the number when it has no name.
-    let debug = format!("{value:?}");
-    if debug.starts_with(|character: char| character.is_ascii_digit() || character == '-') {
-        if value.into_raw() >= 0 {
-            format!("XR_UNKNOWN_SUCCESS_{debug}")
-        } else {
-            format!("XR_UNKNOWN_FAILURE_{debug}")
-        }
-    } else {
-        format!("XR_{debug}")
-    }
-}
-
-/// Same idea as [`result_name`], for structure types.
-fn structure_type_name(value: xr::StructureType) -> String {
-    let debug = format!("{value:?}");
-    if debug.starts_with(|character: char| character.is_ascii_digit() || character == '-') {
-        format!("XR_UNKNOWN_STRUCTURE_TYPE_{debug}")
-    } else {
-        format!("XR_{debug}")
-    }
 }

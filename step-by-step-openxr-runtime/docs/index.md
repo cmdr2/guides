@@ -21,7 +21,8 @@ The loader itself is not written here, and neither is an application. Applicatio
 
 1. [OpenXR and the loader](01-openxr.md) - the application, loader and runtime split, how the loader discovers a runtime, and the two functions that connect them.
 2. [Scaffolding](02-scaffolding.md) - the crate, the runtime manifest, runtime negotiation, the dispatch table, and a first instance that does nothing.
-3. [The instance](03-instance.md) - handle bookkeeping, `xrCreateInstance` validation, destroy, instance properties, extension enumeration, and result and structure type strings.
+3. [Scaffolding, part 2](03-scaffolding-2.md) - the shared helpers: a registry that maps handles to objects, string conversion for the fixed-size arrays, and the two `ToString` functions, waiting to be wired up.
+4. [The instance](04-instance.md) - `xrCreateInstance` validation, destroy, instance properties, extension enumeration, and the result and structure type string functions.
 
 Next are the system, sessions, swapchains and the frame loop, spaces, paths, input, and the Vulkan binding, in that order.
 
@@ -29,11 +30,11 @@ Next are the system, sessions, swapchains and the frame loop, spaces, paths, inp
 
 Chapter 2 creates the folder the rest of the guide works in, `source/`, and every later chapter adds to it. Read the chapters in order, and type the code rather than copying it. It is slower, but it makes you look at the details that go wrong later, such as structure types, handle checks and lengths.
 
-Every chapter ends with the same two commands:
+Chapter 3 adds the shared helpers and has nothing to run yet, so it ends with a build alone. From chapter 4 on, every chapter ends with the same two commands:
 
 ```bash
 cargo build
-XR_RUNTIME_JSON=$PWD/demo-runtime.linux.json python smoke_test.py
+XR_RUNTIME_JSON=$PWD/demo-runtime.linux.json python test.py
 ```
 
 On Windows, use `demo-runtime.windows.json` and set the variable from PowerShell:

@@ -10,6 +10,7 @@ use openxr_sys as xr;
 use xr::Handle;
 
 use crate::instance;
+use crate::utils;
 
 /// Turns a function pointer into the untyped pointer the API hands out.
 ///
@@ -49,8 +50,8 @@ fn instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
         "xrGetInstanceProcAddr" => get_instance_proc_addr,
         "xrDestroyInstance" => instance::destroy_instance,
         "xrGetInstanceProperties" => instance::get_instance_properties,
-        "xrResultToString" => instance::result_to_string,
-        "xrStructureTypeToString" => instance::structure_type_to_string,
+        "xrResultToString" => result_to_string,
+        "xrStructureTypeToString" => structure_type_to_string,
     )
 }
 
@@ -86,5 +87,64 @@ pub unsafe extern "system" fn get_instance_proc_addr(
     };
 
     unsafe { *function = Some(found) };
+    xr::Result::SUCCESS
+}
+
+/// Writes the literal name of a result code into `buffer`.
+///
+/// The application guarantees that `buffer` holds `XR_MAX_RESULT_STRING_SIZE` bytes.
+pub unsafe extern "system" fn result_to_string(
+    instance: xr::Instance,
+    value: xr::Result,
+    buffer: *mut c_char,
+) -> xr::Result {
+    if buffer.is_null() {
+        return xr::Result::ERROR_VALIDATION_FAILURE;
+    }
+    if !instance::exists(instance) {
+        return xr::Result::ERROR_HANDLE_INVALID;
+    }
+
+    // openxr-sys knows the name of every value in the API and prints the number when it has none.
+    let debug = format!("{value:?}");
+    let text = if debug.starts_with(|ch: char| ch.is_ascii_digit() || ch == '-') {
+        if value.into_raw() >= 0 {
+            format!("XR_UNKNOWN_SUCCESS_{debug}")
+        } else {
+            format!("XR_UNKNOWN_FAILURE_{debug}")
+        }
+    } else {
+        format!("XR_{debug}")
+    };
+
+    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_RESULT_STRING_SIZE) };
+    utils::write_string(buffer, &text);
+    xr::Result::SUCCESS
+}
+
+/// Writes the literal name of a structure type into `buffer`.
+///
+/// The application guarantees that `buffer` holds `XR_MAX_STRUCTURE_NAME_SIZE` bytes.
+pub unsafe extern "system" fn structure_type_to_string(
+    instance: xr::Instance,
+    value: xr::StructureType,
+    buffer: *mut c_char,
+) -> xr::Result {
+    if buffer.is_null() {
+        return xr::Result::ERROR_VALIDATION_FAILURE;
+    }
+    if !instance::exists(instance) {
+        return xr::Result::ERROR_HANDLE_INVALID;
+    }
+
+    let debug = format!("{value:?}");
+    let text = if debug.starts_with(|ch: char| ch.is_ascii_digit() || ch == '-') {
+        format!("XR_UNKNOWN_STRUCTURE_TYPE_{debug}")
+    } else {
+        format!("XR_{debug}")
+    };
+
+    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_STRUCTURE_NAME_SIZE) };
+    utils::write_string(buffer, &text);
     xr::Result::SUCCESS
 }

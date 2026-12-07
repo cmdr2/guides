@@ -1,130 +1,10 @@
-# 3. The instance
+# 4. The instance
 
-Last step we answered the loader with a fake handle. Now we make the instance real: an object with actual state, a handle that cannot be confused with anything else, and the functions that the [Instance chapter of the specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#instance) requires. At the end, an application creates an instance, reads our name and version, asks for strings, and destroys the instance cleanly.
-
-## Handles first
-
-Every OpenXR object is referred to by a 64-bit handle, and the specification says nothing about what is inside one. Two rules follow. The runtime has to tell its own handles apart, so a stale or made-up handle can be rejected with `XR_ERROR_HANDLE_INVALID`. And handle values must not be reused, so that an old handle can never silently point at a new object.
-
-A registry does both. Create `src/utils.rs` and start with the registry:
-
-```rust
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-
-/// The next handle to hand out, shared by every registry in the process.
-static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
-
-/// Maps handles to objects, so a handle we did not hand out can be rejected.
-pub struct Registry<T> {
-    objects: Mutex<HashMap<u64, Arc<T>>>,
-}
-
-impl<T> Registry<T> {
-    pub fn new() -> Self {
-        Self {
-            objects: Mutex::new(HashMap::new()),
-        }
-    }
-
-    /// Stores the object and returns the handle applications will use to refer to it.
-    pub fn insert(&self, object: T) -> u64 {
-        // One counter for every type of object, so no two live handles are ever equal.
-        // Handles are never reused, so a stale handle can never point at a newer object.
-        let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        self.objects.lock().unwrap().insert(handle, Arc::new(object));
-        handle
-    }
-
-    pub fn get(&self, handle: u64) -> Option<Arc<T>> {
-        if handle == 0 {
-            return None;
-        }
-        self.objects.lock().unwrap().get(&handle).cloned()
-    }
-
-    /// Removes the object from the registry. Whoever holds an `Arc` to it keeps it alive.
-    pub fn remove(&self, handle: u64) -> Option<Arc<T>> {
-        if handle == 0 {
-            return None;
-        }
-        self.objects.lock().unwrap().remove(&handle)
-    }
-}
-```
-
-A boxed pointer cast to `u64` would be simpler, and it is a common shortcut, but it makes a stale handle indistinguishable from a live one after the allocator reuses the address. A counter plus a map costs one hash lookup per call and gives us a real answer to "is this handle mine".
-
-Objects live behind `Arc` so a lookup can drop the lock and keep working. Most OpenXR functions are free-threaded, so several application threads can be inside calls on the same object, and a function must not hold the registry lock for its whole duration.
-
-The counter has to be shared by every registry, not kept inside one. Section 2.11 of the [specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#handles) is explicit: handles that have not been destroyed are unique for a given application process. If each type counted on its own, the first instance and the first session would both be 1, and the application could pass one where the other is expected. One static counter for the process makes every value belong to exactly one live object, whatever its type.
-
-The counter starts at one, so the first handle is 1. Zero is `XR_NULL_HANDLE` and `get` and `remove` refuse it explicitly.
-
-!!! Note
-
-	Later chapters add one registry per object type: sessions, spaces, swapchains, actions. All of them draw from `NEXT_HANDLE`. System ids and paths are atoms rather than handles, so they are numbered separately and have their own rules.
-
-## Strings
-
-OpenXR passes short strings in fixed-size arrays, not pointers, and always with a terminator. Three helpers cover every case: `read_string` for one array, `read_string_list` for an array of pointers, and `write_string` for writing into an array. They belong next to the registry, in the same `src/utils.rs`, so the crate has one place for the small conversions every chapter needs.
-
-First the import, at the top of the file:
-
-```rust
-use std::ffi::{CStr, c_char};
-```
-
-Then the three functions, below the registry:
-
-```rust
-/// Reads a null-terminated string from a fixed-size array.
-///
-/// The array must contain a terminator, so the caller has to treat this as unsafe.
-pub unsafe fn read_string<const N: usize>(array: &[c_char; N]) -> String {
-    if array[0] == 0 {
-        return String::new();
-    }
-    let c_string = unsafe { CStr::from_ptr(array.as_ptr()) };
-    String::from_utf8_lossy(c_string.to_bytes()).into_owned()
-}
-
-/// Reads `count` null-terminated strings from an array of pointers.
-pub unsafe fn read_string_list(strings: *const *const c_char, count: u32) -> Vec<String> {
-    if strings.is_null() || count == 0 {
-        return Vec::new();
-    }
-    (0..count as usize)
-        .map(|i| {
-            let s = unsafe { *strings.add(i) };
-            if s.is_null() {
-                String::new()
-            } else {
-                let s = unsafe { CStr::from_ptr(s) };
-                String::from_utf8_lossy(s.to_bytes()).into_owned()
-            }
-        })
-        .collect()
-}
-
-/// Copies `text` into a buffer and always terminates it.
-///
-/// Text that does not fit is truncated.
-pub fn write_string(buffer: &mut [c_char], text: &str) {
-    let length = text.len().min(buffer.len().saturating_sub(1));
-    for (i, byte) in text.as_bytes().iter().take(length).enumerate() {
-        buffer[i] = *byte as c_char;
-    }
-    buffer[length] = 0;
-}
-```
-
-`from_utf8_lossy` means a broken string from the application becomes a broken string in our log instead of a crash. A stricter runtime could reject it with `XR_ERROR_NAME_INVALID`, and the specification does say names are UTF-8, but nothing breaks in the meantime.
+In step 2 we answered the loader with a fake handle, and in step 3 we wrote the helpers the rest of the guide shares. Now we make the instance real: an object with actual state, a handle that cannot be confused with anything else, and the functions that the [Instance chapter of the specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#instance) requires. At the end, an application creates an instance, reads our name and version, asks for strings, and destroys the instance cleanly.
 
 ## The instance object
 
-Now the type itself. At the top of `src/instance.rs`:
+First the type. At the top of `src/instance.rs`:
 
 ```rust
 use std::ffi::c_char;
@@ -146,8 +26,8 @@ const SUPPORTED_EXTENSIONS: &[&str] = &[];
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct Instance {
-    pub application_name: String,
-    pub application_version: u32,
+    pub app_name: String,
+    pub app_version: u32,
     pub engine_name: String,
     pub engine_version: u32,
     pub api_version: xr::Version,
@@ -162,9 +42,11 @@ pub fn exists(instance: xr::Instance) -> bool {
 }
 ```
 
-Two things to notice.
+`INSTANCES` is the first registry in the crate, and `exists` is what lets the dispatcher and every function in this chapter reject a handle we never handed out. `LazyLock` creates the map on first use, so it is there before any application can call in.
 
-The struct stores what the application asked for, as owned Rust values, not as the pointers the application passed in. Pointers into `XrInstanceCreateInfo` are only valid for the duration of the call, and the application is free to reuse that memory the moment we return.
+Two things to notice about the struct.
+
+It stores what the application asked for, as owned Rust values, not as the pointers the application passed in. Pointers into `XrInstanceCreateInfo` are only valid for the duration of the call, and the application is free to reuse that memory the moment we return.
 
 The `#[allow(dead_code)]` is required right now because nothing reads `engine_name` or `enabled_extensions` yet. They exist because the instance is supposed to record the creation parameters, and the chapters that need them are coming.
 
@@ -174,12 +56,6 @@ We also need two constants in `src/lib.rs`, next to `SUPPORTED_API_VERSION`:
 /// The name and version applications see in `XrInstanceProperties`.
 pub const RUNTIME_NAME: &str = "demo-runtime";
 pub const RUNTIME_VERSION: xr::Version = xr::Version::new(0, 1, 0);
-```
-
-And the new module, in `src/lib.rs`:
-
-```rust
-mod utils;
 ```
 
 !!! Tip
@@ -211,16 +87,16 @@ pub unsafe extern "system" fn create_instance(
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
-    let application_info = &create_info.application_info;
-    let application_name = unsafe { utils::read_string(&application_info.application_name) };
-    if application_name.is_empty() {
+    let app_info = &create_info.application_info;
+    let app_name = unsafe { utils::read_string(&app_info.application_name) };
+    if app_name.is_empty() {
         log::error!("xrCreateInstance: the application name must not be empty");
         return xr::Result::ERROR_NAME_INVALID;
     }
-    let engine_name = unsafe { utils::read_string(&application_info.engine_name) };
+    let engine_name = unsafe { utils::read_string(&app_info.engine_name) };
 
     // We report OpenXR 1.0 for now, so an application asking for 1.1 has to be turned away.
-    let requested_version = application_info.api_version;
+    let requested_version = app_info.api_version;
     if requested_version.major() != SUPPORTED_API_VERSION.major()
         || requested_version.minor() > SUPPORTED_API_VERSION.minor()
     {
@@ -259,19 +135,19 @@ pub unsafe extern "system" fn create_instance(
 
     log::info!(
         "xrCreateInstance: \"{}\" {} (OpenXR {}), engine \"{}\" {}, extensions {:?}",
-        application_name,
-        application_info.application_version,
+        app_name,
+        app_info.application_version,
         requested_version,
         engine_name,
-        application_info.engine_version,
+        app_info.engine_version,
         extensions,
     );
 
     let instance = Instance {
-        application_name,
-        application_version: application_info.application_version,
+        app_name,
+        app_version: app_info.application_version,
         engine_name,
-        engine_version: application_info.engine_version,
+        engine_version: app_info.engine_version,
         api_version: requested_version,
         enabled_extensions: extensions,
     };
@@ -393,81 +269,18 @@ The count is written in both passes, which is what the [two-call idiom](https://
 
 `xrEnumerateApiLayerProperties` is the third function an application may call before it has an instance. It goes in when we implement API layers.
 
-## Results and structure types as strings
+## Checking the handle in the string functions
 
-Applications put result codes and structure types into log messages, and the specification gives them two functions instead of letting them invent their own names:
+In step 3 we wrote `xrResultToString` and `xrStructureTypeToString` in `src/dispatch.rs`, with the instance handle left unread because there was no registry to check it against. Now there is. In both functions, rename `_instance` to `instance` and add the check below the null buffer test:
 
 ```rust
-pub unsafe extern "system" fn result_to_string(
-    instance: xr::Instance,
-    value: xr::Result,
-    buffer: *mut c_char,
-) -> xr::Result {
     if buffer.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    if !exists(instance) {
+    if !instance::exists(instance) {
         return xr::Result::ERROR_HANDLE_INVALID;
     }
-
-    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_RESULT_STRING_SIZE) };
-    utils::write_string(buffer, &result_name(value));
-    xr::Result::SUCCESS
-}
 ```
-
-The same shape applies to `xrStructureTypeToString`, with `xr::MAX_STRUCTURE_NAME_SIZE` and `xr::StructureType`:
-
-```rust
-pub unsafe extern "system" fn structure_type_to_string(
-    instance: xr::Instance,
-    value: xr::StructureType,
-    buffer: *mut c_char,
-) -> xr::Result {
-    if buffer.is_null() {
-        return xr::Result::ERROR_VALIDATION_FAILURE;
-    }
-    if !exists(instance) {
-        return xr::Result::ERROR_HANDLE_INVALID;
-    }
-
-    let buffer = unsafe { std::slice::from_raw_parts_mut(buffer, xr::MAX_STRUCTURE_NAME_SIZE) };
-    utils::write_string(buffer, &structure_type_name(value));
-    xr::Result::SUCCESS
-}
-```
-
-The interesting part is where the names come from:
-
-```rust
-fn result_name(value: xr::Result) -> String {
-    // openxr-sys knows the name of every result code and prints the number when it has no name.
-    let debug = format!("{value:?}");
-    if debug.starts_with(|character: char| character.is_ascii_digit() || character == '-') {
-        if value.into_raw() >= 0 {
-            format!("XR_UNKNOWN_SUCCESS_{debug}")
-        } else {
-            format!("XR_UNKNOWN_FAILURE_{debug}")
-        }
-    } else {
-        format!("XR_{debug}")
-    }
-}
-
-/// Same idea as [`result_name`], for structure types.
-fn structure_type_name(value: xr::StructureType) -> String {
-    let debug = format!("{value:?}");
-    if debug.starts_with(|character: char| character.is_ascii_digit() || character == '-') {
-        format!("XR_UNKNOWN_STRUCTURE_TYPE_{debug}")
-    } else {
-        format!("XR_{debug}")
-    }
-}
-```
-
-`openxr-sys` generates a `Debug` implementation for every enum-like type in the API, listing the name of each value it knows. For a value it does not know, it prints the number instead. That distinction is exactly what the specification asks for: a known value returns its literal name with an `XR_` prefix, and an unknown one returns `XR_UNKNOWN_SUCCESS_`, `XR_UNKNOWN_FAILURE_` or `XR_UNKNOWN_STRUCTURE_TYPE_` followed by the number.
-
-Both functions require a valid instance, so they cannot be used before `xrCreateInstance`, even though the name of `XR_SUCCESS` does not depend on the instance. The specification asks for an instance handle, and applications always have one by the time they have a result to print.
 
 ## Filling in the dispatch table
 
@@ -481,8 +294,8 @@ fn instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
         "xrGetInstanceProcAddr" => get_instance_proc_addr,
         "xrDestroyInstance" => instance::destroy_instance,
         "xrGetInstanceProperties" => instance::get_instance_properties,
-        "xrResultToString" => instance::result_to_string,
-        "xrStructureTypeToString" => instance::structure_type_to_string,
+        "xrResultToString" => result_to_string,
+        "xrStructureTypeToString" => structure_type_to_string,
     )
 }
 ```
@@ -505,11 +318,11 @@ and the tail of `get_instance_proc_addr` becomes:
 
 The order matters. Names that work without an instance are answered first, so an application that calls `xrEnumerateInstanceExtensionProperties` with a valid instance still gets the pointer. Only then do we reject a null or foreign handle, and only then do we ask the instance table.
 
-`xrGetInstanceProcAddr` is in the table as well, which it was not in the previous step. The loader never asks for it, because it already has the pointer from the negotiation, but an application that resolves its own functions calls it with a valid instance and expects an answer.
+The two string functions need no module prefix, because they live in `dispatch.rs` itself. `xrGetInstanceProcAddr` is in the table as well, which it was not in step 2. The loader never asks for it, because it already has the pointer from the negotiation, but an application that resolves its own functions calls it with a valid instance and expects an answer.
 
 ## Build and test
 
-Time to run something. This script creates an instance, asks it for the runtime name, converts a few values to strings, and destroys the instance. Save it as `smoke_test.py` next to `Cargo.toml`:
+Time to run something. This script creates an instance, asks it for the runtime name, converts a few values to strings, and destroys the instance. Save it as `test.py` next to `Cargo.toml`, replacing the three-line version from step 2:
 
 ```python
 import ctypes
@@ -536,22 +349,12 @@ xr.destroy_instance(instance)
 print("ok")
 ```
 
-Then build and run it from the crate root. On Linux:
+Then build it and run `test.py` again, with `XR_RUNTIME_JSON` still pointing at the manifest as described in [step 2](02-scaffolding.md#build-and-test):
 
 ```bash
 cargo build
-XR_RUNTIME_JSON=$PWD/demo-runtime.linux.json python smoke_test.py
+python test.py
 ```
-
-On Windows, in PowerShell:
-
-```powershell
-cargo build
-$env:XR_RUNTIME_JSON = "$PWD\demo-runtime.windows.json"
-python smoke_test.py
-```
-
-On macOS, use `demo-runtime.macos.json` and the Linux command.
 
 You should see your runtime's log lines and then:
 
@@ -562,32 +365,6 @@ result: XR_ERROR_RUNTIME_FAILURE
 structure type: XR_INSTANCE_CREATE_INFO
 ok
 ```
-
-Now try an error path that only the runtime can catch. The loader does not know which OpenXR versions we implement, so an application asking for 1.1 has to get its answer from us:
-
-```python
-import xr
-
-info = xr.InstanceCreateInfo()
-info.application_info.api_version = xr.Version(1, 1, 0)
-try:
-    xr.create_instance(info)
-except xr.ApiVersionUnsupportedError:
-    print("OpenXR 1.1 is rejected")
-```
-
-The exception comes from the return code, and our log shows why:
-
-```
-[ERROR demo_runtime::instance] xrCreateInstance: application asked for OpenXR 1.1.0, we implement 1.0.0
-OpenXR 1.1 is rejected
-```
-
-Not every check in `xrCreateInstance` is reachable this way, and that is worth knowing. The loader validates `XrInstanceCreateInfo` before it calls down, and it checks requested extensions against the list we report, so an empty application name or a request for `XR_KHR_vulkan_enable` is rejected by the loader and never arrives here. The checks stay in our code because a runtime cannot assume the loader in front of it is a good one.
-
-!!! Tip
-
-	To exercise the rest of the validation, call the entry points directly. Call `xrNegotiateLoaderRuntimeInterface` from a small test program, use the `xrGetInstanceProcAddr` it returns to ask for `xrCreateInstance`, and call it with structures you built by hand. That is exactly the call sequence the loader performs, it takes around sixty lines, and it is the only way to test how the runtime behaves with input the loader would never pass on.
 
 ## Rules that will matter later
 

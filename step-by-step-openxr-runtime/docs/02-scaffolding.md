@@ -1,6 +1,6 @@
 # 2. Scaffolding
 
-In this step we build the smallest thing the OpenXR loader accepts: a shared library that exports one function, negotiates with the loader, and hands out entry points through `xrGetInstanceProcAddr`. At the end you can run an OpenXR application and watch it create an instance. The instance is a fake, and every other call returns `XR_ERROR_FUNCTION_UNSUPPORTED`. That changes in [step 3](03-instance.md).
+In this step we build the smallest thing the OpenXR loader accepts: a shared library that exports one function, negotiates with the loader, and hands out entry points through `xrGetInstanceProcAddr`. At the end you can run an OpenXR application and watch it create an instance. The instance is a fake, and every other call returns `XR_ERROR_FUNCTION_UNSUPPORTED`. [Step 3](03-scaffolding-2.md) adds the shared helpers, and [step 4](04-instance.md) makes the instance real.
 
 ## The crate
 
@@ -55,7 +55,7 @@ The loader does not search for libraries. It reads a JSON manifest that names on
 }
 ```
 
-`library_path` is relative to the manifest file, which keeps the build directory self contained. The `name` field is optional and only used by tools that let a user pick a runtime; it is not the name applications see in `XrInstanceProperties`, which we choose ourselves in [step 3](03-instance.md).
+`library_path` is relative to the manifest file, which keeps the build directory self contained. The `name` field is optional and only used by tools that let a user pick a runtime; it is not the name applications see in `XrInstanceProperties`, which we choose ourselves in [step 4](04-instance.md).
 
 The three platforms name the library differently, so create one manifest per platform you care about. `demo-runtime.linux.json` is the same file with the Linux library:
 
@@ -252,7 +252,7 @@ The loader calls `xrEnumerateInstanceExtensionProperties` while it is setting up
 
 !!! Note
 
-	`xrGetInstanceProcAddr` itself is missing from the table in this step. The loader already has it, from the negotiation, so it never asks for it by name. Step 3 adds it back for applications that resolve functions themselves.
+	`xrGetInstanceProcAddr` itself is missing from the table in this step. The loader already has it, from the negotiation, so it never asks for it by name. Step 4 adds it back for applications that resolve functions themselves.
 
 ## The bare minimum behind those names
 
@@ -290,7 +290,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
 }
 ```
 
-The fake handle is `1`. Applications must treat handles as opaque, so a small number is legal, and it will be replaced by a real object in the next step.
+The fake handle is `1`. Applications must treat handles as opaque, so a small number is legal, and it will be replaced by a real object in [step 4](04-instance.md).
 
 Answering "no extensions" is correct, not a placeholder. A runtime that only implements the core has exactly zero extensions to report, and a new runtime really does implement none. The graphics chapters are where this list starts growing.
 
@@ -347,4 +347,4 @@ If nothing happens at all, the loader did not find the manifest. Run with `XR_LO
 
 ## What is still missing
 
-Everything except instance creation. In the next step we replace the fake handle with a real object, add the functions that make an instance usable, and fill in the validation the specification asks for.
+Everything except instance creation. The next step adds the shared code that all of it needs, a registry for handles and a few string helpers, and step 4 turns the fake handle into a real object with the validation the specification asks for.

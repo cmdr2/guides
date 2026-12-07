@@ -11,7 +11,8 @@ nav = [
   { "Overview" = "index.md" },
   { "1. OpenXR and the loader" = "01-openxr.md" },
   { "2. Scaffolding" = "02-scaffolding.md" },
-  { "3. The instance" = "03-instance.md" },
+  { "3. Scaffolding, part 2" = "03-scaffolding-2.md" },
+  { "4. The instance" = "04-instance.md" },
 ]
 
 [project.theme]
