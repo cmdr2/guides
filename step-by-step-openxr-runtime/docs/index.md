@@ -21,7 +21,7 @@ The loader itself is not written here, and neither is an application. Applicatio
 
 1. [OpenXR and the loader](01-openxr.md) - the application, loader and runtime split, how the loader discovers a runtime, and the two functions that connect them.
 2. [Scaffolding](02-scaffolding.md) - the crate, the runtime manifest, runtime negotiation, the dispatch table, and a first instance that does nothing.
-3. [The instance](03-instance.md) - handle bookkeeping, `xrCreateInstance` validation, destroy, instance properties, the two enumeration functions, and result and structure type strings.
+3. [The instance](03-instance.md) - handle bookkeeping, `xrCreateInstance` validation, destroy, instance properties, extension enumeration, and result and structure type strings.
 
 Next are the system, sessions, swapchains and the frame loop, spaces, paths, input, and the Vulkan binding, in that order.
 

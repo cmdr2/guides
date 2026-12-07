@@ -30,11 +30,13 @@ macro_rules! table {
     };
 }
 
-/// The three functions an application may call before it has an instance.
+/// The functions an application may call before it has an instance.
+///
+/// `xrEnumerateApiLayerProperties` belongs here as well. We leave it out until API layers are
+/// implemented, since the loader answers it from its own layer list.
 fn pre_instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
     table!(
         name,
-        "xrEnumerateApiLayerProperties" => instance::enumerate_api_layer_properties,
         "xrEnumerateInstanceExtensionProperties" => instance::enumerate_instance_extension_properties,
         "xrCreateInstance" => instance::create_instance,
     )

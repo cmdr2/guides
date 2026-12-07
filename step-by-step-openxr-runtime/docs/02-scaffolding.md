@@ -211,7 +211,6 @@ macro_rules! table {
 fn pre_instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
     table!(
         name,
-        "xrEnumerateApiLayerProperties" => instance::enumerate_api_layer_properties,
         "xrEnumerateInstanceExtensionProperties" => instance::enumerate_instance_extension_properties,
         "xrCreateInstance" => instance::create_instance,
     )
@@ -247,7 +246,9 @@ pub unsafe extern "system" fn get_instance_proc_addr(
 
 Every OpenXR function is declared in `openxr-sys::pfn` with its exact signature, but the API hands out pointers as `PFN_xrVoidFunction`, a pointer to a function taking no arguments. That is deliberate: the loader gets one type for everything and casts it back to the signature from the specification. In Rust that cast is `transmute` from one code pointer to another, which is fine as long as the name we answer with matches the function we hand out. If it does not, the application will call a function with the wrong arguments and the process ends somewhere unrelated.
 
-The three functions in `pre_instance_function` are the only ones the specification allows before an instance exists. The loader calls `xrEnumerateInstanceExtensionProperties` while it is setting up `xrCreateInstance`, and it will call `xrCreateInstance` itself. Everything else needs an instance, and since we have none yet, we return `XR_ERROR_FUNCTION_UNSUPPORTED`. A null handle for a name outside those three is `XR_ERROR_HANDLE_INVALID`, straight from the table in the [specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#api-initialization-function-pointers).
+We'll implement `xrEnumerateApiLayerProperties` later, while implementing support for API Layers.
+
+The loader calls `xrEnumerateInstanceExtensionProperties` while it is setting up `xrCreateInstance`, and it will call `xrCreateInstance` itself. Everything else needs an instance, and since we have none yet, we return `XR_ERROR_FUNCTION_UNSUPPORTED`. A null handle for any other name is `XR_ERROR_HANDLE_INVALID`, straight from the table in the [specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#api-initialization-function-pointers).
 
 !!! Note
 
@@ -280,18 +281,6 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     _capacity: u32,
     count_out: *mut u32,
     _properties: *mut xr::ExtensionProperties,
-) -> xr::Result {
-    if count_out.is_null() {
-        return xr::Result::ERROR_VALIDATION_FAILURE;
-    }
-    unsafe { *count_out = 0 };
-    xr::Result::SUCCESS
-}
-
-pub unsafe extern "system" fn enumerate_api_layer_properties(
-    _capacity: u32,
-    count_out: *mut u32,
-    _properties: *mut xr::ApiLayerProperties,
 ) -> xr::Result {
     if count_out.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;

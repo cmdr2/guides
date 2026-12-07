@@ -200,21 +200,6 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     xr::Result::SUCCESS
 }
 
-pub unsafe extern "system" fn enumerate_api_layer_properties(
-    _capacity: u32,
-    count_out: *mut u32,
-    _properties: *mut xr::ApiLayerProperties,
-) -> xr::Result {
-    if count_out.is_null() {
-        return xr::Result::ERROR_VALIDATION_FAILURE;
-    }
-
-    // This runtime ships no API layers. A loader is not allowed to call this function, but
-    // applications can, so it still has to answer.
-    unsafe { *count_out = 0 };
-    xr::Result::SUCCESS
-}
-
 pub unsafe extern "system" fn result_to_string(
     instance: xr::Instance,
     value: xr::Result,

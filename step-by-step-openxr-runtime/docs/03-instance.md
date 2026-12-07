@@ -391,24 +391,7 @@ The count is written in both passes, which is what the [two-call idiom](https://
 
 `layerName` is the reason this function looks fussier than it needs to be. Extensions can come from the runtime or from an API layer, and we ship no layers, so any non-null layer name is answered with `XR_ERROR_API_LAYER_NOT_PRESENT`. That is also why we return zero extensions today: the graphics chapters will put `XR_KHR_vulkan_enable` and friends into `SUPPORTED_EXTENSIONS`, and the function will start reporting them without further changes.
 
-`xrEnumerateApiLayerProperties` follows the same shape with nothing to report:
-
-```rust
-pub unsafe extern "system" fn enumerate_api_layer_properties(
-    _capacity: u32,
-    count_out: *mut u32,
-    _properties: *mut xr::ApiLayerProperties,
-) -> xr::Result {
-    if count_out.is_null() {
-        return xr::Result::ERROR_VALIDATION_FAILURE;
-    }
-
-    // This runtime ships no API layers. A loader is not allowed to call this function, but
-    // applications can, so it still has to answer.
-    unsafe { *count_out = 0 };
-    xr::Result::SUCCESS
-}
-```
+`xrEnumerateApiLayerProperties` is the third function an application may call before it has an instance. It goes in when we implement API layers.
 
 ## Results and structure types as strings
 
@@ -488,7 +471,7 @@ Both functions require a valid instance, so they cannot be used before `xrCreate
 
 ## Filling in the dispatch table
 
-The three pre-instance functions stay as they are. The rest goes into a second table in `src/dispatch.rs`, next to `pre_instance_function`:
+The two pre-instance functions stay as they are. The rest goes into a second table in `src/dispatch.rs`, next to `pre_instance_function`:
 
 ```rust
 /// Everything else needs a live instance. Functions are added here as chapters implement them.
