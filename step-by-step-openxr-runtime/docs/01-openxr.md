@@ -66,11 +66,11 @@ The specification is organised by object. So is this guide, roughly:
 | --- | --- | --- |
 | [3. API Initialization](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#api-initialization) | negotiation, `xrGetInstanceProcAddr` | [2. Scaffolding](02-scaffolding.md) |
 | [4. Instance](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#instance) | `XrInstance` lifecycle, properties, enum strings | [3. Scaffolding, part 2](03-scaffolding-2.md), [4. The instance](04-instance.md) |
-| [5. System](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#system) | form factors, `XrSystemId`, system properties | later |
+| [5. System](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#system) | form factors, `XrSystemId` | [5. The system and the event queue](05-system.md) |
 | [6. Paths](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#semantic-paths) | `XrPath`, the `/user/hand/left` tree | later |
 | [7. Spaces](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#spaces) | reference spaces, `xrLocateSpace` | later |
-| [8. View configurations](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#view_configurations) | eyes, per-view resolution | later |
-| [9. Session](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#session) | `XrSession`, the state machine, events | later |
+| [8. View configurations](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#view_configurations) | eyes, per-view resolution | [7. View configurations](07-view-configurations.md) |
+| [9. Session](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#session) | `XrSession`, the state machine, events | [6. The session](06-session.md) |
 | [10. Rendering](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#rendering) | swapchains, frame loop, composition layers | later |
 | [11. Input](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#input) | actions, action sets, interaction profiles | later |
 

@@ -4,7 +4,11 @@
 //! asks for every other function through our `xrGetInstanceProcAddr`.
 
 mod dispatch;
+mod events;
 mod instance;
+mod session;
+mod system;
+mod time;
 mod utils;
 
 use std::mem::size_of;

@@ -43,6 +43,11 @@ impl<T> Registry<T> {
         }
         self.objects.lock().unwrap().remove(&handle)
     }
+
+    /// Removes every object that matches, for the cascade when a parent is destroyed.
+    pub fn remove_if(&self, mut matches: impl FnMut(&T) -> bool) {
+        self.objects.lock().unwrap().retain(|_, object| !matches(object));
+    }
 }
 
 /// Reads a null-terminated string from a fixed-size array.

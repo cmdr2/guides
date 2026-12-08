@@ -13,6 +13,9 @@ nav = [
   { "2. Scaffolding" = "02-scaffolding.md" },
   { "3. Scaffolding, part 2" = "03-scaffolding-2.md" },
   { "4. The instance" = "04-instance.md" },
+  { "5. The system and the event queue" = "05-system.md" },
+  { "6. The session" = "06-session.md" },
+  { "7. View configurations" = "07-view-configurations.md" },
 ]
 
 [project.theme]

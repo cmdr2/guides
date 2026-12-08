@@ -4,21 +4,23 @@
 //! asked for, and it is the parent of every other object the runtime will create.
 
 use std::ffi::c_char;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use openxr_sys as xr;
 use xr::Handle;
 
+use crate::system::System;
 use crate::utils::{self, Registry};
-use crate::{RUNTIME_NAME, RUNTIME_VERSION, SUPPORTED_API_VERSION};
+use crate::{RUNTIME_NAME, RUNTIME_VERSION, SUPPORTED_API_VERSION, events, session, system};
 
 /// The extensions this runtime can enable. Empty until the graphics chapters add some.
 const SUPPORTED_EXTENSIONS: &[&str] = &[];
 
 /// Everything the runtime remembers about one instance.
 ///
-/// Later chapters start reading these fields: the graphics code needs to know which extensions
-/// were enabled, and sessions need the API version the application asked for.
+/// The systems are fixed when the instance is created, and the event queue is filled by later
+/// chapters as things happen. Both are per instance: every function that reports a system or an
+/// event takes the instance it belongs to.
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct Instance {
@@ -28,6 +30,8 @@ pub struct Instance {
     pub engine_version: u32,
     pub api_version: xr::Version,
     pub enabled_extensions: Vec<String>,
+    pub systems: Vec<System>,
+    pub events: events::Queue,
 }
 
 static INSTANCES: LazyLock<Registry<Instance>> = LazyLock::new(Registry::new);
@@ -37,14 +41,19 @@ pub fn exists(instance: xr::Instance) -> bool {
     INSTANCES.get(instance.into_raw()).is_some()
 }
 
+/// Finds the instance a handle refers to, or nothing if we never handed it out.
+pub fn get(instance: xr::Instance) -> Option<Arc<Instance>> {
+    INSTANCES.get(instance.into_raw())
+}
+
 pub unsafe extern "system" fn create_instance(
     create_info: *const xr::InstanceCreateInfo,
-    instance_out: *mut xr::Instance,
+    instance: *mut xr::Instance,
 ) -> xr::Result {
-    if create_info.is_null() || instance_out.is_null() {
+    if create_info.is_null() || instance.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    unsafe { *instance_out = xr::Instance::NULL };
+    unsafe { *instance = xr::Instance::NULL };
 
     let create_info = unsafe { &*create_info };
     if create_info.ty != xr::InstanceCreateInfo::TYPE {
@@ -113,21 +122,24 @@ pub unsafe extern "system" fn create_instance(
         extensions,
     );
 
-    let instance = Instance {
+    let handle = INSTANCES.insert(Instance {
         app_name,
         app_version: app_info.application_version,
         engine_name,
         engine_version: app_info.engine_version,
         api_version: requested_version,
         enabled_extensions: extensions,
-    };
-
-    let handle = INSTANCES.insert(instance);
-    unsafe { *instance_out = xr::Instance::from_raw(handle) };
+        systems: system::supported(),
+        events: events::Queue::default(),
+    });
+    unsafe { *instance = xr::Instance::from_raw(handle) };
     xr::Result::SUCCESS
 }
 
 pub unsafe extern "system" fn destroy_instance(instance: xr::Instance) -> xr::Result {
+    // Everything the instance owns goes with it, starting with its sessions.
+    session::destroy_all(instance);
+
     let Some(destroyed) = INSTANCES.remove(instance.into_raw()) else {
         return xr::Result::ERROR_HANDLE_INVALID;
     };
@@ -160,10 +172,10 @@ pub unsafe extern "system" fn get_instance_properties(
 pub unsafe extern "system" fn enumerate_instance_extension_properties(
     layer_name: *const c_char,
     capacity: u32,
-    count_out: *mut u32,
+    count: *mut u32,
     properties: *mut xr::ExtensionProperties,
 ) -> xr::Result {
-    if count_out.is_null() {
+    if count.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
@@ -174,7 +186,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     }
 
     let total = SUPPORTED_EXTENSIONS.len();
-    unsafe { *count_out = total as u32 };
+    unsafe { *count = total as u32 };
 
     // capacity == 0 is an app asking for the count
     if capacity == 0 {

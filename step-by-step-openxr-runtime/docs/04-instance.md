@@ -1,5 +1,7 @@
 # 4. The instance
 
+An instance is the application's connection to the runtime, and the root of everything else it creates. It is created once at startup, and it records who the application is, which OpenXR version it expects, and which extensions it wants enabled. The instance reports the systems it can drive, every other object in the API is created from it, and destroying it destroys them all.
+
 In step 2 we answered the loader with a fake handle, and in step 3 we wrote the helpers the rest of the guide shares. Now we make the instance real: an object with actual state, a handle that cannot be confused with anything else, and the functions that the [Instance chapter of the specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#instance) requires. At the end, an application creates an instance, reads our name and version, asks for strings, and destroys the instance cleanly.
 
 ## The instance object
@@ -60,7 +62,7 @@ pub const RUNTIME_VERSION: xr::Version = xr::Version::new(0, 1, 0);
 
 !!! Tip
 
-	The runtime version is not the OpenXR version. `runtimeName` and `runtimeVersion` say who implements the API, and applications show them in their settings and bug reports. Give it a version you can bump, and log it at startup.
+    The runtime version is not the OpenXR version. `runtimeName` and `runtimeVersion` say who implements the API, and applications show them in their settings and bug reports. Give it a version you can bump, and log it at startup.
 
 ## Creating an instance
 
@@ -69,12 +71,12 @@ pub const RUNTIME_VERSION: xr::Version = xr::Version::new(0, 1, 0);
 ```rust
 pub unsafe extern "system" fn create_instance(
     create_info: *const xr::InstanceCreateInfo,
-    instance_out: *mut xr::Instance,
+    instance: *mut xr::Instance,
 ) -> xr::Result {
-    if create_info.is_null() || instance_out.is_null() {
+    if create_info.is_null() || instance.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    unsafe { *instance_out = xr::Instance::NULL };
+    unsafe { *instance = xr::Instance::NULL };
 
     let create_info = unsafe { &*create_info };
     if create_info.ty != xr::InstanceCreateInfo::TYPE {
@@ -143,17 +145,15 @@ pub unsafe extern "system" fn create_instance(
         extensions,
     );
 
-    let instance = Instance {
+    let handle = INSTANCES.insert(Instance {
         app_name,
         app_version: app_info.application_version,
         engine_name,
         engine_version: app_info.engine_version,
         api_version: requested_version,
         enabled_extensions: extensions,
-    };
-
-    let handle = INSTANCES.insert(instance);
-    unsafe { *instance_out = xr::Instance::from_raw(handle) };
+    });
+    unsafe { *instance = xr::Instance::from_raw(handle) };
     xr::Result::SUCCESS
 }
 ```
@@ -166,11 +166,13 @@ Second, `type` is checked before any other field is read. It is the only field t
 
 Third, the checks happen in the order the specification lists the errors, and each one is answered with its own code. Returning `XR_ERROR_VALIDATION_FAILURE` for everything is common in unfinished runtimes and makes debugging an application impossible, because the application cannot tell which of its inputs was wrong.
 
-Two pieces of valid usage are deliberately not implemented yet. The `next` chain on `XrInstanceCreateInfo` carries platform and extension structures such as `XrDebugUtilsMessengerCreateInfoEXT`; since no extension can be enabled, there is nothing to walk. And nothing limits the number of live instances: the specification allows `XR_ERROR_LIMIT_REACHED`, but requires support for at least one, and a map of instances costs us nothing.
+!!! Warning "Tech Debt"
+
+    Two pieces of valid usage are deliberately not implemented yet. The `next` chain on `XrInstanceCreateInfo` carries platform and extension structures such as `XrDebugUtilsMessengerCreateInfoEXT`; since no extension can be enabled, there is nothing to walk. And nothing limits the number of live instances: the specification allows `XR_ERROR_LIMIT_REACHED`, but requires support for it.
 
 !!! Note
 
-	The loader checks enabled layers and extensions against our answers before it calls us, so an application that asks for `XR_KHR_vulkan_enable` today gets its error from the loader, not from this function. The checks stay here anyway: `xrCreateInstance` is also reachable through `xrGetInstanceProcAddr` from applications that resolve functions themselves, and a runtime should not depend on the loader to be correct.
+    The loader checks enabled layers and extensions against our answers before it calls us, so an application that asks for `XR_KHR_vulkan_enable` today gets its error from the loader, not from this function. The checks stay here anyway: `xrCreateInstance` is also reachable through `xrGetInstanceProcAddr` from applications that resolve functions themselves, and a runtime should not depend on the loader to be correct.
 
 ## Destroying an instance
 
@@ -222,10 +224,10 @@ The application calls this function to find out what it is running on.
 pub unsafe extern "system" fn enumerate_instance_extension_properties(
     layer_name: *const c_char,
     capacity: u32,
-    count_out: *mut u32,
+    count: *mut u32,
     properties: *mut xr::ExtensionProperties,
 ) -> xr::Result {
-    if count_out.is_null() {
+    if count.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
@@ -236,7 +238,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
     }
 
     let total = SUPPORTED_EXTENSIONS.len();
-    unsafe { *count_out = total as u32 };
+    unsafe { *count = total as u32 };
 
     // capacity == 0 is an app asking for the count
     if capacity == 0 {
@@ -370,11 +372,11 @@ ok
 
 A few things about the instance are easy to get wrong once sessions and swapchains arrive.
 
-* **`xrDestroyInstance` must be externally synchronized.** The specification puts that requirement on the application. Our registry tolerates concurrent calls anyway, but the application is not allowed to destroy an instance while another thread is inside a call on it.
-* **An instance can be lost, not just destroyed.** If the runtime cannot continue, every non-destroy function has to return `XR_ERROR_INSTANCE_LOST` from then on, and the application is expected to destroy its instance and start again. Nothing can go wrong badly enough to lose an instance yet; once the runtime depends on a device or another process, that changes.
-* **Several instances may exist at once.** Applications do this when they use more than one runtime feature set, or when they restart. The map handles it, and the only shared state is the handle counter.
-* **Handles of different types share no meaning.** An `xr::Instance` value must never be accepted where an `XrSession` is expected. Each type has its own registry, so a value that belongs to another type is simply not in this map and is rejected with `XR_ERROR_HANDLE_INVALID`. The shared counter is what makes that safe rather than lucky: no live value is ever in two registries at once, so a wrong-type handle cannot pass by accident.
+- **`xrDestroyInstance` must be externally synchronized.** The specification puts that requirement on the application. Our registry tolerates concurrent calls anyway, but the application is not allowed to destroy an instance while another thread is inside a call on it.
+- **An instance can be lost, not just destroyed.** If the runtime cannot continue, every non-destroy function has to return `XR_ERROR_INSTANCE_LOST` from then on, and the application is expected to destroy its instance and start again. Nothing can go wrong badly enough to lose an instance yet; once the runtime depends on a device or another process, that changes.
+- **Several instances may exist at once.** Applications do this when they use more than one runtime feature set, or when they restart. The map handles it, and the only shared state is the handle counter.
+- **Handles of different types share no meaning.** An `xr::Instance` value must never be accepted where an `XrSession` is expected. Each type has its own registry, so a value that belongs to another type is simply not in this map and is rejected with `XR_ERROR_HANDLE_INVALID`. The shared counter is what makes that safe rather than lucky: no live value is ever in two registries at once, so a wrong-type handle cannot pass by accident.
 
 ## What is still missing
 
-The instance now behaves like an OpenXR object, but an application that wants to show something on a headset cannot get past `xrGetSystem`. That is the next chapter: form factors, system properties, and the `XrSystemId` that everything else is created against.
+The instance now behaves like an OpenXR object, but an application that wants to show something on a headset cannot get past `xrGetSystem`. The next chapter adds `xrGetSystem`, so an application can pick a system, and `xrPollEvent`, so the runtime can tell it what is happening. Sessions are created against both.

@@ -23,8 +23,11 @@ The loader itself is not written here, and neither is an application. Applicatio
 2. [Scaffolding](02-scaffolding.md) - the crate, the runtime manifest, runtime negotiation, the dispatch table, and a first instance that does nothing.
 3. [Scaffolding, part 2](03-scaffolding-2.md) - the shared helpers: a registry that maps handles to objects, string conversion for the fixed-size arrays, and the two `ToString` functions, waiting to be wired up.
 4. [The instance](04-instance.md) - `xrCreateInstance` validation, destroy, instance properties, extension enumeration, and the result and structure type string functions.
+5. [The system and the event queue](05-system.md) - form factors, `XrSystemId`, the clock behind `XrTime`, and the queue behind `xrPollEvent`.
+6. [The session](06-session.md) - creating a session against a system, the session state machine, and the events it reports.
+7. [View configurations](07-view-configurations.md) - what a system can render, how many views each configuration has, and what size they should be.
 
-Next are the system, sessions, swapchains and the frame loop, spaces, paths, input, and the Vulkan binding, in that order.
+Next are swapchains and the frame loop, spaces, paths, input, and the Vulkan binding, in that order.
 
 ## Following along
 

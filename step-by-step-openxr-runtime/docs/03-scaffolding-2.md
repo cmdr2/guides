@@ -129,7 +129,9 @@ pub fn write_string(buffer: &mut [c_char], text: &str) {
 }
 ```
 
-`from_utf8_lossy` means a broken string from the application becomes a broken string in our log instead of a crash. A stricter runtime could reject it with `XR_ERROR_NAME_INVALID`, and the specification does say names are UTF-8, but nothing breaks in the meantime.
+!!! Warning "Tech Debt"
+
+	`from_utf8_lossy` means a broken string from the application becomes a broken string in our log instead of a crash. The specification says names are UTF-8, so a stricter runtime would reject one that is not with `XR_ERROR_NAME_INVALID`. Nothing breaks in the meantime, so the check is left out for now.
 
 ## The two string functions
 

@@ -11,6 +11,7 @@ use xr::Handle;
 
 use crate::instance;
 use crate::utils;
+use crate::{events, session, system};
 
 /// Turns a function pointer into the untyped pointer the API hands out.
 ///
@@ -50,6 +51,16 @@ fn instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
         "xrGetInstanceProcAddr" => get_instance_proc_addr,
         "xrDestroyInstance" => instance::destroy_instance,
         "xrGetInstanceProperties" => instance::get_instance_properties,
+        "xrGetSystem" => system::get_system,
+        "xrEnumerateViewConfigurations" => system::enumerate_view_configurations,
+        "xrGetViewConfigurationProperties" => system::get_view_configuration_properties,
+        "xrEnumerateViewConfigurationViews" => system::enumerate_view_configuration_views,
+        "xrPollEvent" => events::poll_event,
+        "xrCreateSession" => session::create_session,
+        "xrDestroySession" => session::destroy_session,
+        "xrBeginSession" => session::begin_session,
+        "xrEndSession" => session::end_session,
+        "xrRequestExitSession" => session::request_exit_session,
         "xrResultToString" => result_to_string,
         "xrStructureTypeToString" => structure_type_to_string,
     )

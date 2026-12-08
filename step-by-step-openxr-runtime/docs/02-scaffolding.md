@@ -158,7 +158,9 @@ The second is the interface version. There is only one version so far (`XR_CURRE
 
 The third is the API version. The loader supports a range, we implement one version, and the ranges have to overlap. Patch versions are ignored here, which is why the helper compares major and minor only.
 
-The version we report is 1.0, not the 1.1 this guide targets. 1.1 is a superset of 1.0, so a 1.0 runtime is valid under both. Reporting 1.1 before the 1.1-only functions exist would send applications looking for entry points we do not have. The constant becomes `xr::Version::new(1, 1, 0)` in the chapter that adds those functions, and nothing else changes.
+!!! Warning "Tech Debt"
+
+	The runtime reports OpenXR 1.0, not the 1.1 this guide targets. 1.1 is a superset of 1.0, so a 1.0 runtime is valid under both, and reporting 1.1 before the 1.1-only functions exist would send applications looking for entry points we do not have. `SUPPORTED_API_VERSION` becomes `xr::Version::new(1, 1, 0)` in the chapter that adds those functions, and nothing else changes.
 
 ## Logging
 
@@ -246,7 +248,9 @@ pub unsafe extern "system" fn get_instance_proc_addr(
 
 Every OpenXR function is declared in `openxr-sys::pfn` with its exact signature, but the API hands out pointers as `PFN_xrVoidFunction`, a pointer to a function taking no arguments. That is deliberate: the loader gets one type for everything and casts it back to the signature from the specification. In Rust that cast is `transmute` from one code pointer to another, which is fine as long as the name we answer with matches the function we hand out. If it does not, the application will call a function with the wrong arguments and the process ends somewhere unrelated.
 
-We'll implement `xrEnumerateApiLayerProperties` later, while implementing support for API Layers.
+!!! Warning "Tech Debt"
+
+	`xrEnumerateApiLayerProperties` is missing from the pre-instance table. This runtime ships no API layers, so there is nothing to report yet, and an application that resolves the function gets `XR_ERROR_FUNCTION_UNSUPPORTED`. It goes in when the guide implements API layers.
 
 The loader calls `xrEnumerateInstanceExtensionProperties` while it is setting up `xrCreateInstance`, and it will call `xrCreateInstance` itself. Everything else needs an instance, and since we have none yet, we return `XR_ERROR_FUNCTION_UNSUPPORTED`. A null handle for any other name is `XR_ERROR_HANDLE_INVALID`, straight from the table in the [specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#api-initialization-function-pointers).
 
@@ -266,26 +270,26 @@ use xr::Handle;
 
 pub unsafe extern "system" fn create_instance(
     create_info: *const xr::InstanceCreateInfo,
-    instance_out: *mut xr::Instance,
+    instance: *mut xr::Instance,
 ) -> xr::Result {
-    if create_info.is_null() || instance_out.is_null() {
+    if create_info.is_null() || instance.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     log::warn!("xrCreateInstance: not implemented yet, handing out a fake handle");
-    unsafe { *instance_out = xr::Instance::from_raw(1) };
+    unsafe { *instance = xr::Instance::from_raw(1) };
     xr::Result::SUCCESS
 }
 
 pub unsafe extern "system" fn enumerate_instance_extension_properties(
     _layer_name: *const c_char,
     _capacity: u32,
-    count_out: *mut u32,
+    count: *mut u32,
     _properties: *mut xr::ExtensionProperties,
 ) -> xr::Result {
-    if count_out.is_null() {
+    if count.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    unsafe { *count_out = 0 };
+    unsafe { *count = 0 };
     xr::Result::SUCCESS
 }
 ```
