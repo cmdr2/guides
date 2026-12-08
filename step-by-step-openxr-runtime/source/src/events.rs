@@ -37,17 +37,21 @@ impl Event {
             } => {
                 // The specification allows a pointer to the buffer to be cast to any event
                 // structure whose type matches. Every event structure begins with `type` and
-                // `next`, and its remaining fields start where `varying` starts, so writing
-                // through a pointer to the structure keeps the fields in step with the header
-                // instead of hardcoding offsets here.
-                let event = unsafe {
-                    &mut *std::ptr::from_mut(buffer).cast::<xr::EventDataSessionStateChanged>()
+                // `next`, and its remaining fields start where `varying` starts, so writing the
+                // structure over the buffer keeps the fields in step with the header instead of
+                // hardcoding offsets here.
+                let event = xr::EventDataSessionStateChanged {
+                    ty: xr::EventDataSessionStateChanged::TYPE,
+                    next: std::ptr::null(),
+                    session,
+                    state,
+                    time,
                 };
-                event.ty = xr::EventDataSessionStateChanged::TYPE;
-                event.next = std::ptr::null();
-                event.session = session;
-                event.state = state;
-                event.time = time;
+                unsafe {
+                    std::ptr::from_mut(buffer)
+                        .cast::<xr::EventDataSessionStateChanged>()
+                        .write(event);
+                }
             }
         }
     }

@@ -145,8 +145,6 @@ OpenXR reports almost everything asynchronous as an _event_. An event that descr
 The queue needs a type for the things it stores. That type is ours, not the API's, because the API works with a byte buffer. Create `src/events.rs`:
 
 ```rust
-//! The event queue behind `xrPollEvent`.
-//!
 //! OpenXR tells the application about almost everything that happens asynchronously through
 //! events, and the application asks for one event at a time. The runtime keeps the ones it has
 //! produced in a queue until the application comes back for them.
@@ -158,8 +156,6 @@ use openxr_sys as xr;
 
 use crate::instance;
 
-/// Something the runtime has to tell the application about.
-///
 /// Every variant ends up as one of the `XrEventData*` structures. The queue needs a type before
 /// it can hold anything, so the first event is defined here, and the chapter after this one is
 /// what starts sending it.
@@ -182,19 +178,18 @@ impl Event {
                 state,
                 time,
             } => {
-                // The specification allows a pointer to the buffer to be cast to any event
-                // structure whose type matches. Every event structure begins with `type` and
-                // `next`, and its remaining fields start where `varying` starts, so writing
-                // through a pointer to the structure keeps the fields in step with the header
-                // instead of hardcoding offsets here.
-                let event = unsafe {
-                    &mut *std::ptr::from_mut(buffer).cast::<xr::EventDataSessionStateChanged>()
+                let event = xr::EventDataSessionStateChanged {
+                    ty: xr::EventDataSessionStateChanged::TYPE,
+                    next: std::ptr::null(),
+                    session,
+                    state,
+                    time,
                 };
-                event.ty = xr::EventDataSessionStateChanged::TYPE;
-                event.next = std::ptr::null();
-                event.session = session;
-                event.state = state;
-                event.time = time;
+                unsafe {
+                    std::ptr::from_mut(buffer)
+                        .cast::<xr::EventDataSessionStateChanged>()
+                        .write(event);
+                }
             }
         }
     }
@@ -239,13 +234,13 @@ pub unsafe extern "system" fn poll_event(
 }
 ```
 
-`write_into` uses a guarantee the specification gives about the buffer. `XrEventDataBuffer` is a structure type, a `next` pointer, and 4000 bytes of `varying`, and the specification allows a pointer to it to be cast to any event structure whose type matches. Every event structure starts with the same type and `next` fields, and its remaining fields begin exactly where `varying` begins. So writing an `XrEventDataSessionStateChanged` over the buffer fills in the fields the application will read back, and the buffer is larger than any event, so there is room for the cast.
+We queue our own enum rather than the raw buffer or an `XrEventData*` structure, because both carry a `next` pointer and a raw pointer is not `Send`, while the queue sits in a registry that application threads reach. Keeping the queue typed also means the lock only guards a small, plain value, and does not store 4000 byte events.
 
-We queue our own enum rather than the raw buffer, because a raw pointer is not `Send` and the queue sits in a registry that application threads reach. Keeping the queue typed also means the lock only guards a small, plain value.
+We can optimize this in the future with `macro_rules!`, to avoid repeating boilerplate code when supporting more event types.
 
 !!! Note
 
-    `XR_EVENT_UNAVAILABLE` is a success code, not an error. It is positive, like `XR_SESSION_LOSS_PENDING`, and the application checks the value rather than treating every non-zero return as a failure. `XR_ERROR_EVENT_UNAVAILABLE` does not exist.
+    `XR_EVENT_UNAVAILABLE` is a success code, not an error. It is positive, like `XR_SESSION_LOSS_PENDING`, and the application checks the value rather than treating every non-zero return as a failure.
 
 !!! Warning "Tech Debt"
 
@@ -258,8 +253,8 @@ We queue our own enum rather than the raw buffer, because a raw pointer is not `
 ```rust
 use std::sync::{Arc, LazyLock};
 
-use crate::system::System;
-use crate::{RUNTIME_NAME, RUNTIME_VERSION, SUPPORTED_API_VERSION, events, system};
+use crate::system::{self, System};
+use crate::{RUNTIME_NAME, RUNTIME_VERSION, SUPPORTED_API_VERSION, events};
 ```
 
 Add two fields to `Instance`, below `enabled_extensions`:
@@ -269,7 +264,7 @@ Add two fields to `Instance`, below `enabled_extensions`:
     pub events: events::Queue,
 ```
 
-`systems` is a plain `Vec` because it never changes, and `events` is a `Mutex` because it does change.
+`systems` is a plain `Vec` because it never changes, and `events` is a `Mutex` because it does.
 
 `get` is the new helper, next to `exists`:
 
@@ -293,7 +288,7 @@ The queue is per instance because `xrPollEvent` takes an instance, and one insta
 
 ## Dispatch
 
-Two names join the instance table in `src/dispatch.rs`:
+Add these to the `instance_function` table in `src/dispatch.rs`:
 
 ```rust
         "xrGetSystem" => system::get_system,
@@ -323,7 +318,7 @@ Then:
 cargo build
 ```
 
-The build succeeds with a warning for each thing that has no caller yet: the `START` constant, the `EPOCH` static and `time::now`, `events::push`, and the `SessionStateChanged` variant itself, which nothing constructs. That is expected. The next chapter is what sends the first event and stamps it with the clock.
+The build succeeds with a warning for each thing that has no caller yet: the `START_OFFSET` constant, the `EPOCH` static and `time::now`, `events::push`, and the `SessionStateChanged` variant itself, which nothing constructs. That is expected. The next chapter is what sends the first event and stamps it with the clock.
 
 Replace `test.py` with this:
 
