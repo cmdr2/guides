@@ -14,11 +14,11 @@ use openxr_sys as xr;
 ///
 /// This is the first value the clock reports, which leaves a second of history for anything that
 /// looks back in time.
-const START: i64 = 1_000_000_000;
+const START_OFFSET: i64 = 1_000_000_000;
 
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// The current time, in nanoseconds since the runtime's epoch.
 pub fn now() -> xr::Time {
-    xr::Time::from_nanos(START + EPOCH.elapsed().as_nanos() as i64)
+    xr::Time::from_nanos(START_OFFSET + EPOCH.elapsed().as_nanos() as i64)
 }
