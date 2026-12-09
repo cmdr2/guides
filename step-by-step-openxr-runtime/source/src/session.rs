@@ -50,22 +50,27 @@ pub fn destroy_all(instance: xr::Instance) {
 }
 
 /// Moves a session to `state` and queues the event that tells the application about it.
-fn transition(session: &Session, handle: xr::Session, state: xr::SessionState) {
-    session.state.lock().unwrap().state = state;
+///
+/// Takes the handle rather than the session object, because the event has to name the handle and
+/// the registry maps handles to objects, not the other way round.
+fn transition(session: xr::Session, state: xr::SessionState) {
+    // A session that is already gone has nothing left to report.
+    let Some(session_obj) = get(session) else {
+        return;
+    };
+    session_obj.state.lock().unwrap().state = state;
 
     // The queue belongs to the instance, and this is the only reason a session needs to remember
     // which instance created it.
-    if let Some(instance_obj) = instance::get(session.instance) {
-        events::push(
-            &instance_obj.events,
-            Event::SessionStateChanged {
-                session: handle,
-                state,
-                time: time::now(),
-            },
-        );
-    }
-    log::debug!("session {handle:?} is now {state:?}");
+    events::push_event(
+        session_obj.instance,
+        Event::SessionStateChanged {
+            session,
+            state,
+            time: time::now(),
+        },
+    );
+    log::debug!("session {session:?} is now {state:?}");
 }
 
 pub unsafe extern "system" fn create_session(
@@ -78,7 +83,7 @@ pub unsafe extern "system" fn create_session(
     }
     unsafe { *session = xr::Session::NULL };
 
-    if instance::get(instance).is_none() {
+    if !instance::exists(instance) {
         return xr::Result::ERROR_HANDLE_INVALID;
     }
 
@@ -94,7 +99,7 @@ pub unsafe extern "system" fn create_session(
     }
 
     // The system has to be one this instance reported, not just any number.
-    if let Err(error) = system::lookup(instance, create_info.system_id) {
+    if let Err(error) = system::get(instance, create_info.system_id) {
         log::error!(
             "xrCreateSession: system {:?} was not reported by this instance",
             create_info.system_id
@@ -121,10 +126,8 @@ pub unsafe extern "system" fn create_session(
     // The first event for a new session is always the move into IDLE. The runtime then decides
     // when it is willing to run, and this one has no user to wait for, so READY follows straight
     // away. On real hardware the second event waits until the headset is actually being worn.
-    if let Some(entry) = get(handle) {
-        transition(&entry, handle, xr::SessionState::IDLE);
-        transition(&entry, handle, xr::SessionState::READY);
-    }
+    transition(handle, xr::SessionState::IDLE);
+    transition(handle, xr::SessionState::READY);
 
     log::info!(
         "xrCreateSession: {handle:?} on system {:?}",
@@ -148,7 +151,7 @@ pub unsafe extern "system" fn begin_session(
     if begin_info.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    let Some(entry) = get(session) else {
+    let Some(session_obj) = get(session) else {
         return xr::Result::ERROR_HANDLE_INVALID;
     };
 
@@ -159,7 +162,7 @@ pub unsafe extern "system" fn begin_session(
     }
 
     // The session can only run a view configuration its system knows how to render.
-    let Ok(system) = system::lookup(entry.instance, entry.system_id) else {
+    let Ok(system) = system::get(session_obj.instance, session_obj.system_id) else {
         return xr::Result::ERROR_SYSTEM_INVALID;
     };
     if system
@@ -174,7 +177,7 @@ pub unsafe extern "system" fn begin_session(
     }
 
     {
-        let mut state = entry.state.lock().unwrap();
+        let mut state = session_obj.state.lock().unwrap();
         if state.running {
             return xr::Result::ERROR_SESSION_RUNNING;
         }
@@ -188,24 +191,24 @@ pub unsafe extern "system" fn begin_session(
 
     // A real runtime walks these as the application's frames arrive, and only once the user is
     // looking at them. We have no frame loop yet, so the session is focused as soon as it begins.
-    transition(&entry, session, xr::SessionState::SYNCHRONIZED);
-    transition(&entry, session, xr::SessionState::VISIBLE);
-    transition(&entry, session, xr::SessionState::FOCUSED);
+    transition(session, xr::SessionState::SYNCHRONIZED);
+    transition(session, xr::SessionState::VISIBLE);
+    transition(session, xr::SessionState::FOCUSED);
 
     log::info!(
         "xrBeginSession: {session:?} on system {:?} is running",
-        entry.system_id
+        session_obj.system_id
     );
     xr::Result::SUCCESS
 }
 
 pub unsafe extern "system" fn request_exit_session(session: xr::Session) -> xr::Result {
-    let Some(entry) = get(session) else {
+    let Some(session_obj) = get(session) else {
         return xr::Result::ERROR_HANDLE_INVALID;
     };
 
     {
-        let mut state = entry.state.lock().unwrap();
+        let mut state = session_obj.state.lock().unwrap();
         if !state.running {
             return xr::Result::ERROR_SESSION_NOT_RUNNING;
         }
@@ -214,17 +217,17 @@ pub unsafe extern "system" fn request_exit_session(session: xr::Session) -> xr::
 
     // The runtime is the only side allowed to decide when the frame loop stops, so it asks the
     // application to stop rather than ending the session itself.
-    transition(&entry, session, xr::SessionState::STOPPING);
+    transition(session, xr::SessionState::STOPPING);
     xr::Result::SUCCESS
 }
 
 pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
-    let Some(entry) = get(session) else {
+    let Some(session_obj) = get(session) else {
         return xr::Result::ERROR_HANDLE_INVALID;
     };
 
     let exit_requested = {
-        let mut state = entry.state.lock().unwrap();
+        let mut state = session_obj.state.lock().unwrap();
         if !state.running {
             return xr::Result::ERROR_SESSION_NOT_RUNNING;
         }
@@ -240,11 +243,11 @@ pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
         state.exit_requested
     };
 
-    transition(&entry, session, xr::SessionState::IDLE);
+    transition(session, xr::SessionState::IDLE);
     if exit_requested {
         // The application asked to leave, and the runtime has nothing left for this session, so
         // it says so explicitly instead of sitting idle.
-        transition(&entry, session, xr::SessionState::EXITING);
+        transition(session, xr::SessionState::EXITING);
     }
 
     log::info!("xrEndSession: {session:?} is no longer running");

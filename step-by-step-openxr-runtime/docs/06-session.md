@@ -4,8 +4,6 @@ A session is the object an application creates when it starts running XR content
 
 A runtime can have several sessions alive at once and decides which one the user sees and which one receives input. A session moves through internal states, and each change is communicated to the application as an event, so it knows when it may render, when its frames are on screen, and when the user can interact with it. The specification calls that sequence the [session lifecycle](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#session-lifecycle), and most of this chapter is the rules for each state change.
 
-The functions are the five in the [Session](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#session) chapter: create, destroy, begin, end, and request exit.
-
 ## The states
 
 | State          | Who moves the session here                                      |
@@ -80,7 +78,7 @@ The specification says destroying a parent destroys its children, so `xrDestroyI
     }
 ```
 
-and the function that uses it, next to `get`:
+and in `src/session.rs`, below `get`:
 
 ```rust
 /// Removes every session that belongs to `instance`.
@@ -103,32 +101,30 @@ with `session` added to the imports. An application that keeps a session handle 
 
 ## Reporting a state change
 
-The application never reads the session state directly. There is no `xrGetSessionState` in core OpenXR: states reach the application as `XrEventDataSessionStateChanged`, which this runtime queues. So every change goes through one function:
+The application never reads the session state directly. States reach the application as `XrEventDataSessionStateChanged`, which this runtime queues. So every change goes through one function (in `src/session.rs`):
 
 ```rust
 /// Moves a session to `state` and queues the event that tells the application about it.
-fn transition(session: &Session, handle: xr::Session, state: xr::SessionState) {
-    session.state.lock().unwrap().state = state;
+fn transition(session: xr::Session, state: xr::SessionState) {
+    // A session that is already gone has nothing left to report.
+    let Some(session_obj) = get(session) else {
+        return;
+    };
+    session_obj.state.lock().unwrap().state = state;
 
     // The queue belongs to the instance, and this is the only reason a session needs to remember
     // which instance created it.
-    if let Some(instance_obj) = instance::get(session.instance) {
-        events::push(
-            &instance_obj.events,
-            Event::SessionStateChanged {
-                session: handle,
-                state,
-                time: time::now(),
-            },
-        );
-    }
-    log::debug!("session {handle:?} is now {state:?}");
+    events::push_event(
+        session_obj.instance,
+        Event::SessionStateChanged {
+            session,
+            state,
+            time: time::now(),
+        },
+    );
+    log::debug!("session {session:?} is now {state:?}");
 }
 ```
-
-The state is written before the event is queued, so an application that polls and then calls back in always sees the state it was told about. The timestamp comes from the clock added in the [previous chapter](05-system.md#the-clock), and the queue comes from the instance.
-
-If the instance lookup fails, the event is dropped. That cannot happen through the API, because destroying an instance removes its sessions first, but a function should not panic on a path it does not control.
 
 ## Creating a session
 
@@ -143,7 +139,7 @@ pub unsafe extern "system" fn create_session(
     }
     unsafe { *session = xr::Session::NULL };
 
-    if instance::get(instance).is_none() {
+    if !instance::exists(instance) {
         return xr::Result::ERROR_HANDLE_INVALID;
     }
 
@@ -159,7 +155,7 @@ pub unsafe extern "system" fn create_session(
     }
 
     // The system has to be one this instance reported, not just any number.
-    if let Err(error) = system::lookup(instance, create_info.system_id) {
+    if let Err(error) = system::get(instance, create_info.system_id) {
         log::error!(
             "xrCreateSession: system {:?} was not reported by this instance",
             create_info.system_id
@@ -186,10 +182,8 @@ pub unsafe extern "system" fn create_session(
     // The first event for a new session is always the move into IDLE. The runtime then decides
     // when it is willing to run, and this one has no user to wait for, so READY follows straight
     // away. On real hardware the second event waits until the headset is actually being worn.
-    if let Some(entry) = get(handle) {
-        transition(&entry, handle, xr::SessionState::IDLE);
-        transition(&entry, handle, xr::SessionState::READY);
-    }
+    transition(handle, xr::SessionState::IDLE);
+    transition(handle, xr::SessionState::READY);
 
     log::info!(
         "xrCreateSession: {handle:?} on system {:?}",
@@ -199,7 +193,7 @@ pub unsafe extern "system" fn create_session(
 }
 ```
 
-`system::lookup` is new. It answers the question "is this a system id this instance reported", and it distinguishes the two failures, because the application can act on them differently:
+`system::get` is new. It answers the question "is this a system id this instance reported", and it distinguishes the two failures, because the application can act on them differently. Add this to `src/system.rs`, below `supported`:
 
 ```rust
 /// Looks up the system an id refers to.
@@ -207,7 +201,7 @@ pub unsafe extern "system" fn create_session(
 /// Systems belong to the instance that reported them, so the id alone is not enough. Every
 /// function that takes one takes the instance alongside it, and this checks the pair. The two
 /// failures are different errors, because an application can tell them apart.
-pub fn lookup(instance: xr::Instance, system_id: xr::SystemId) -> Result<System, xr::Result> {
+pub fn get(instance: xr::Instance, system_id: xr::SystemId) -> Result<System, xr::Result> {
     let Some(instance_obj) = instance::get(instance) else {
         return Err(xr::Result::ERROR_HANDLE_INVALID);
     };
@@ -224,7 +218,7 @@ pub fn lookup(instance: xr::Instance, system_id: xr::SystemId) -> Result<System,
 }
 ```
 
-That goes in `src/system.rs`, below `supported`. `checked_sub` is what rejects `XR_NULL_SYSTEM_ID`, since 0 minus 1 is not a valid index, so a lookup is a subtraction and a bounds check with no map to keep.
+`checked_sub` is needed to reject `XR_NULL_SYSTEM_ID`, since 0 minus 1 is not a valid index.
 
 !!! Warning "Tech Debt"
 
@@ -258,7 +252,7 @@ pub unsafe extern "system" fn begin_session(
     if begin_info.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    let Some(entry) = get(session) else {
+    let Some(session_obj) = get(session) else {
         return xr::Result::ERROR_HANDLE_INVALID;
     };
 
@@ -269,7 +263,7 @@ pub unsafe extern "system" fn begin_session(
     }
 
     {
-        let mut state = entry.state.lock().unwrap();
+        let mut state = session_obj.state.lock().unwrap();
         if state.running {
             return xr::Result::ERROR_SESSION_RUNNING;
         }
@@ -292,13 +286,13 @@ pub unsafe extern "system" fn begin_session(
 
     // A real runtime walks these as the application's frames arrive, and only once the user is
     // looking at them. We have no frame loop yet, so the session is focused as soon as it begins.
-    transition(&entry, session, xr::SessionState::SYNCHRONIZED);
-    transition(&entry, session, xr::SessionState::VISIBLE);
-    transition(&entry, session, xr::SessionState::FOCUSED);
+    transition(session, xr::SessionState::SYNCHRONIZED);
+    transition(session, xr::SessionState::VISIBLE);
+    transition(session, xr::SessionState::FOCUSED);
 
     log::info!(
         "xrBeginSession: {session:?} on system {:?} is running",
-        entry.system_id
+        session_obj.system_id
     );
     xr::Result::SUCCESS
 }
@@ -322,12 +316,12 @@ The specification also says runtime frame state resets when a session begins, so
 
 ```rust
 pub unsafe extern "system" fn request_exit_session(session: xr::Session) -> xr::Result {
-    let Some(entry) = get(session) else {
+    let Some(session_obj) = get(session) else {
         return xr::Result::ERROR_HANDLE_INVALID;
     };
 
     {
-        let mut state = entry.state.lock().unwrap();
+        let mut state = session_obj.state.lock().unwrap();
         if !state.running {
             return xr::Result::ERROR_SESSION_NOT_RUNNING;
         }
@@ -336,7 +330,7 @@ pub unsafe extern "system" fn request_exit_session(session: xr::Session) -> xr::
 
     // The runtime is the only side allowed to decide when the frame loop stops, so it asks the
     // application to stop rather than ending the session itself.
-    transition(&entry, session, xr::SessionState::STOPPING);
+    transition(session, xr::SessionState::STOPPING);
     xr::Result::SUCCESS
 }
 ```
@@ -347,12 +341,12 @@ This call does not end the session. The application has to stop its frame loop a
 
 ```rust
 pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
-    let Some(entry) = get(session) else {
+    let Some(session_obj) = get(session) else {
         return xr::Result::ERROR_HANDLE_INVALID;
     };
 
     let exit_requested = {
-        let mut state = entry.state.lock().unwrap();
+        let mut state = session_obj.state.lock().unwrap();
         if !state.running {
             return xr::Result::ERROR_SESSION_NOT_RUNNING;
         }
@@ -368,11 +362,11 @@ pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
         state.exit_requested
     };
 
-    transition(&entry, session, xr::SessionState::IDLE);
+    transition(session, xr::SessionState::IDLE);
     if exit_requested {
         // The application asked to leave, and the runtime has nothing left for this session, so
         // it says so explicitly instead of sitting idle.
-        transition(&entry, session, xr::SessionState::EXITING);
+        transition(session, xr::SessionState::EXITING);
     }
 
     log::info!("xrEndSession: {session:?} is no longer running");

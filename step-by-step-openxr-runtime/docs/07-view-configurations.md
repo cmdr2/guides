@@ -128,7 +128,7 @@ The check in `xrBeginSession` can now ask the system. In `src/session.rs`, repla
 
 ```rust
     // The session can only run a view configuration its system knows how to render.
-    let Ok(system) = system::lookup(entry.instance, entry.system_id) else {
+    let Ok(system) = system::get(session_obj.instance, session_obj.system_id) else {
         return xr::Result::ERROR_SYSTEM_INVALID;
     };
     if system
@@ -162,7 +162,7 @@ pub unsafe extern "system" fn enumerate_view_configurations(
     if count.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    let system = match lookup(instance, system_id) {
+    let system = match get(instance, system_id) {
         Ok(system) => system,
         Err(error) => return error,
     };
@@ -192,7 +192,7 @@ pub unsafe extern "system" fn enumerate_view_configurations(
 
 This is the [two-call idiom](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#fundamentals-buffer-size-parameters) from the extension enumeration in [step 4](04-instance.md#enumerating-extensions), with an array of enums instead of an array of structs. Count in both passes, `XR_ERROR_SIZE_INSUFFICIENT` when the application's buffer is too small.
 
-`lookup` can fail two ways, and both errors pass straight through. A bad instance handle is `XR_ERROR_HANDLE_INVALID`, and a system id this instance never reported is `XR_ERROR_SYSTEM_INVALID`. The application can tell those apart, so the runtime should not flatten them.
+`get` can fail two ways, and both errors pass straight through. A bad instance handle is `XR_ERROR_HANDLE_INVALID`, and a system id this instance never reported is `XR_ERROR_SYSTEM_INVALID`. The application can tell those apart, so the runtime should not flatten them.
 
 !!! Note
 
@@ -210,7 +210,7 @@ pub unsafe extern "system" fn get_view_configuration_properties(
     if properties.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    let system = match lookup(instance, system_id) {
+    let system = match get(instance, system_id) {
         Ok(system) => system,
         Err(error) => return error,
     };
@@ -252,7 +252,7 @@ pub unsafe extern "system" fn enumerate_view_configuration_views(
     if count.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    let system = match lookup(instance, system_id) {
+    let system = match get(instance, system_id) {
         Ok(system) => system,
         Err(error) => return error,
     };

@@ -198,9 +198,11 @@ impl Event {
 /// The events waiting for the application, oldest first.
 pub type Queue = Mutex<VecDeque<Event>>;
 
-/// Adds an event to the back of the queue.
-pub fn push(queue: &Queue, event: Event) {
-    queue.lock().unwrap().push_back(event);
+/// Adds an event to the back of the instance's queue.
+pub fn push_event(instance: xr::Instance, event: Event) {
+    if let Some(instance_obj) = instance::get(instance) {
+        instance_obj.events.lock().unwrap().push_back(event);
+    }
 }
 
 pub unsafe extern "system" fn poll_event(
@@ -318,7 +320,7 @@ Then:
 cargo build
 ```
 
-The build succeeds with a warning for each thing that has no caller yet: the `START_OFFSET` constant, the `EPOCH` static and `time::now`, `events::push`, and the `SessionStateChanged` variant itself, which nothing constructs. That is expected. The next chapter is what sends the first event and stamps it with the clock.
+The build succeeds with a warning for each thing that has no caller yet: the `START_OFFSET` constant, the `EPOCH` static and `time::now`, `events::push_event`, and the `SessionStateChanged` variant itself, which nothing constructs. That is expected. The next chapter is what sends the first event and stamps it with the clock.
 
 Replace `test.py` with this:
 

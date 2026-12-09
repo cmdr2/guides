@@ -94,7 +94,7 @@ impl System {
 /// Systems belong to the instance that reported them, so the id alone is not enough. Every
 /// function that takes one takes the instance alongside it, and this checks the pair. The two
 /// failures are different errors, because an application can tell them apart.
-pub fn lookup(instance: xr::Instance, system_id: xr::SystemId) -> Result<System, xr::Result> {
+pub fn get(instance: xr::Instance, system_id: xr::SystemId) -> Result<System, xr::Result> {
     let Some(instance_obj) = instance::get(instance) else {
         return Err(xr::Result::ERROR_HANDLE_INVALID);
     };
@@ -160,7 +160,7 @@ pub unsafe extern "system" fn enumerate_view_configurations(
     if count.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    let system = match lookup(instance, system_id) {
+    let system = match get(instance, system_id) {
         Ok(system) => system,
         Err(error) => return error,
     };
@@ -196,7 +196,7 @@ pub unsafe extern "system" fn get_view_configuration_properties(
     if properties.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    let system = match lookup(instance, system_id) {
+    let system = match get(instance, system_id) {
         Ok(system) => system,
         Err(error) => return error,
     };
@@ -232,7 +232,7 @@ pub unsafe extern "system" fn enumerate_view_configuration_views(
     if count.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    let system = match lookup(instance, system_id) {
+    let system = match get(instance, system_id) {
         Ok(system) => system,
         Err(error) => return error,
     };

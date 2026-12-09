@@ -60,9 +60,15 @@ impl Event {
 /// The events waiting for the application, oldest first.
 pub type Queue = Mutex<VecDeque<Event>>;
 
-/// Adds an event to the back of the queue.
-pub fn push(queue: &Queue, event: Event) {
-    queue.lock().unwrap().push_back(event);
+/// Adds an event to the back of the instance's queue.
+///
+/// Every event goes to the queue of the instance it names, because `xrPollEvent` is the only way
+/// the application reads one and it takes an instance. There is no other queue to fill, so this
+/// takes the handle rather than the queue. If the instance is already gone the event is dropped.
+pub fn push_event(instance: xr::Instance, event: Event) {
+    if let Some(instance_obj) = instance::get(instance) {
+        instance_obj.events.lock().unwrap().push_back(event);
+    }
 }
 
 pub unsafe extern "system" fn poll_event(
