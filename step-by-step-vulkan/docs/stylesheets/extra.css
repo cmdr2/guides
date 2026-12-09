@@ -1,24 +1,24 @@
 /*
  * The theme scales the root font size up on wide screens (125%, 137.5% and
  * 150%), which makes the text feel too large on a desktop monitor. Each step
- * is scaled down to 85% of the theme value, which is the same as browsing the
- * guide at 85% zoom. Phones and tablets are not touched.
+ * is scaled down to 90% of the theme value, which is the same as browsing the
+ * guide at 90% zoom. Phones and tablets are not touched.
  */
 
 @media screen and (min-width: 76.25em) {
   html {
-    font-size: 106.25%; /* 125% * 0.85 */
+    font-size: 112.5%; /* 125% * 0.9 */
   }
 }
 
 @media screen and (min-width: 100em) {
   html {
-    font-size: 116.875%; /* 137.5% * 0.85 */
+    font-size: 123.75%; /* 137.5% * 0.9 */
   }
 }
 
 @media screen and (min-width: 125em) {
   html {
-    font-size: 127.5%; /* 150% * 0.85 */
+    font-size: 135%; /* 150% * 0.9 */
   }
 }
