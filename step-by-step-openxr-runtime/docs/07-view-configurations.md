@@ -434,7 +434,7 @@ ok
 
 - **The view count is the length of a layer's view array.** A projection layer for `PRIMARY_STEREO` has to carry exactly two `XrCompositionLayerProjectionView` entries, index 0 left and 1 right. The swapchain chapter is where the count starts to matter, and the frame loop is where it is checked.
 - **Rect sizes are recommendations with a cap.** Nothing stops an application from rendering at the max size, or at a smaller one, as long as it stays inside the max. The runtime has to accept any rect up to the cap.
-- **`fovMutable` is per configuration, not per view.** Core OpenXR has no way to ask for a different per-eye field of view, and a runtime that reports `XR_FALSE` is saying the application should not try.
+- **`fovMutable` is per configuration, not per view.** Core OpenXR has no way to ask for a different per-eye field of view.
 - **The answers are stable for the instance.** An application may cache them, which means a runtime that changes its mind has to use a new instance to do it.
 
 ## What is still missing
