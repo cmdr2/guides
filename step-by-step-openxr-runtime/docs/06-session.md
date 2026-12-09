@@ -1,5 +1,7 @@
 # 6. The session
 
+> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. It was created for myself, and built iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through it. Sorry about the AI-isms in the text, just get past it. :)
+
 A session is the object an application creates when it starts running XR content on a system. It is created with `xrCreateSession` from a system id, and the rest of the application's XR work hangs off it: swapchains are created from the session, input arrives through it, and its frames are what the runtime composes onto the display. Creating a session also fixes the graphics API the application will render with, which is why `xrCreateSession` expects a graphics binding in its `next` chain. We'll introduce graphics APIs in a future chapter.
 
 A runtime can have several sessions alive at once and decides which one the user sees and which one receives input. A session moves through internal states, and each change is communicated to the application as an event, so it knows when it may render, when its frames are on screen, and when the user can interact with it. The specification calls that sequence the [session lifecycle](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#session-lifecycle), and most of this chapter is the rules for each state change.

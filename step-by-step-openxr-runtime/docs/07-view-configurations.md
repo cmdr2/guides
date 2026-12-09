@@ -1,5 +1,7 @@
 # 7. View configurations
 
+> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. It was created for myself, and built iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through it. Sorry about the AI-isms in the text, just get past it. :)
+
 In the [session chapter](06-session.md), `xrBeginSession` accepted `PRIMARY_STEREO` because that value was written into the runtime. The application had no way to ask what a system supports, or how many views it has to render.
 
 This chapter adds the three functions of the specification's [View Configurations](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#view_configurations) chapter, which answer both questions, and replaces the hardcoded check with one that asks the system.

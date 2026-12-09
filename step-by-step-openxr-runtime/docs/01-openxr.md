@@ -1,5 +1,7 @@
 # 1. OpenXR and the loader
 
+> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. It was created for myself, and built iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through it. Sorry about the AI-isms in the text, just get past it. :)
+
 Before writing code, it helps to know which part of OpenXR we are writing. The API has a client side and a server side, and they meet in two places: a JSON file and one function.
 
 The reference for everything in this guide is the [OpenXR 1.1 specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html). Function pages are also published on their own, for example [`xrCreateInstance`](https://registry.khronos.org/OpenXR/specs/1.1/man/html/xrCreateInstance.html). Keep both open.

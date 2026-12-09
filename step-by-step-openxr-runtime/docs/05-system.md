@@ -1,5 +1,7 @@
 # 5. The system and the event queue
 
+> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. It was created for myself, and built iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through it. Sorry about the AI-isms in the text, just get past it. :)
+
 A system is a set of XR devices the runtime can drive together: a display, the tracking that goes with it, and whatever input it can take. The application does not create one, and it cannot destroy one. It asks the instance for a system with the form factor it wants, and gets an `XrSystemId` back. That id is what ties the sessions it creates to the hardware behind them.
 
 The instance from the last chapter is a real object, but it does not stand for any hardware yet. This chapter adds `xrGetSystem`, which is how an application picks a system. It also adds `xrPollEvent` and the queue behind it, because a session reports every state change through events. Those events carry a time, so the clock they are stamped with arrives here as well. The first event is pushed in the [session chapter](06-session.md).

@@ -1,6 +1,8 @@
 # 3. Scaffolding, part 2
 
-Last step the loader found our library, negotiated with it, and got a fake instance handle back. Before the instance becomes a real object, this step adds the three pieces of shared code that every chapter after it leans on: a registry that maps handles to objects, helpers for the fixed-size string arrays OpenXR passes around, and the name lookups behind `xrResultToString` and `xrStructureTypeToString`.
+> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. It was created for myself, and built iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through it. Sorry about the AI-isms in the text, just get past it. :)
+
+In the previous step, the loader found our library, negotiated with it, and got a fake instance handle back. Before the instance becomes a real object, this step adds the three pieces of shared code that every chapter after it leans on: a registry that maps handles to objects, helpers for the fixed-size string arrays OpenXR passes around, and the name lookups behind `xrResultToString` and `xrStructureTypeToString`.
 
 Most of it goes into a new file, `src/utils.rs`. The two string functions are entry points, so they join `xrGetInstanceProcAddr` in `src/dispatch.rs`. Nothing here is reachable from an application yet, so this step ends with a build alone. The next chapter puts all of it to work.
 
@@ -81,7 +83,7 @@ The counter starts at one, so the first handle is 1. Zero is `XR_NULL_HANDLE`, a
 
 !!! Note
 
-	Later chapters add one registry per object type: instances in the next step, then sessions, spaces, swapchains and actions. All of them draw from `NEXT_HANDLE`. System ids and paths are atoms rather than handles, so they are numbered separately and have their own rules.
+    Later chapters add one registry per object type: instances in the next step, then sessions, spaces, swapchains and actions. All of them draw from `NEXT_HANDLE`. System ids and paths are atoms rather than handles, so they are numbered separately and have their own rules.
 
 ## Strings
 
@@ -131,7 +133,7 @@ pub fn write_string(buffer: &mut [c_char], text: &str) {
 
 !!! Warning "Tech Debt"
 
-	`from_utf8_lossy` means a broken string from the application becomes a broken string in our log instead of a crash. The specification says names are UTF-8, so a stricter runtime would reject one that is not with `XR_ERROR_NAME_INVALID`. Nothing breaks in the meantime, so the check is left out for now.
+    `from_utf8_lossy` means a broken string from the application becomes a broken string in our log instead of a crash. The specification says names are UTF-8, so a stricter runtime would reject one that is not with `XR_ERROR_NAME_INVALID`. Nothing breaks in the meantime, so the check is left out for now.
 
 ## The two string functions
 

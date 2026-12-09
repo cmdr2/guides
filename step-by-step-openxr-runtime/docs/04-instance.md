@@ -1,5 +1,7 @@
 # 4. The instance
 
+> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. It was created for myself, and built iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through it. Sorry about the AI-isms in the text, just get past it. :)
+
 An instance is the application's connection to the runtime, and the root of everything else it creates. It is created once at startup, and it records who the application is, which OpenXR version it expects, and which extensions it wants enabled. The instance reports the systems it can drive, every other object in the API is created from it, and destroying it destroys them all.
 
 In step 2 we answered the loader with a fake handle, and in step 3 we wrote the helpers the rest of the guide shares. Now we make the instance real: an object with actual state, a handle that cannot be confused with anything else, and the functions that the [Instance chapter of the specification](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#instance) requires. At the end, an application creates an instance, reads our name and version, asks for strings, and destroys the instance cleanly.
