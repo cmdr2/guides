@@ -202,19 +202,14 @@ pub unsafe extern "system" fn create_session(
 /// function that takes one takes the instance alongside it, and this checks the pair. The two
 /// failures are different errors, because an application can tell them apart.
 pub fn get(instance: xr::Instance, system_id: xr::SystemId) -> Result<System, xr::Result> {
-    let Some(instance_obj) = instance::get(instance) else {
-        return Err(xr::Result::ERROR_HANDLE_INVALID);
-    };
+    let instance_obj = instance::get(instance).ok_or(xr::Result::ERROR_HANDLE_INVALID)?;
 
-    let found = usize::try_from(system_id.into_raw())
+    usize::try_from(system_id.into_raw())
         .ok()
         .and_then(|index| index.checked_sub(1))
-        .and_then(|index| instance_obj.systems.get(index));
-
-    match found {
-        Some(system) => Ok(system.clone()),
-        None => Err(xr::Result::ERROR_SYSTEM_INVALID),
-    }
+        .and_then(|index| instance_obj.systems.get(index))
+        .cloned()
+        .ok_or(xr::Result::ERROR_SYSTEM_INVALID)
 }
 ```
 
@@ -353,10 +348,9 @@ pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
         // Ending is only allowed once the runtime has asked for the session to stop. The session
         // stops running either way, because the specification says an error from this function
         // still leaves the application without a running session.
-        let stopping = state.state == xr::SessionState::STOPPING;
         state.running = false;
         state.primary_view_configuration_type = None;
-        if !stopping {
+        if state.state != xr::SessionState::STOPPING {
             return xr::Result::ERROR_SESSION_NOT_STOPPING;
         }
         state.exit_requested
@@ -411,7 +405,7 @@ The five names join `instance_function` in `src/dispatch.rs`:
         "xrRequestExitSession" => session::request_exit_session,
 ```
 
-They are instance functions even though none of them takes an instance, because `xrGetInstanceProcAddr` has nothing else to go on. The loader passes the instance it is resolving for, we check it is ours, and each function then checks the session handle it receives. That is also why there is no session table yet.
+They're in `instance_function` even though none of them takes an instance, because we still need to check for a valid instance before returning a reference to these functions.
 
 ## Build and test
 
@@ -508,10 +502,9 @@ The exact numbers move from run to run, and they stay small because the clock st
 - **A session can be lost.** If the runtime can no longer drive the device, the state machine has to move to `LOSS_PENDING`, every function returns `XR_ERROR_SESSION_LOST`, and the application destroys the session and may create another. Nothing can go wrong badly enough yet.
 - **`STOPPING` only comes from the runtime.** An application that wants to stop calls `xrRequestExitSession` and waits. This is what lets the runtime fence the frame loop before the hardware changes hands.
 - **Most functions are invalid while not running.** `xrWaitFrame` and the rest of the frame loop return `XR_ERROR_SESSION_NOT_RUNNING`. The frame loop chapter adds those checks, and they belong with the functions that need them.
-- **A session must be externally synchronized.** The application has to promise not to call two functions on the same session at once, and in particular not to destroy it while another thread is inside a call. Our locks tolerate accidental overlap, but the specification puts the requirement on the application.
-- **One instance can own several sessions.** Nothing in the core API forbids it, `XR_EXTX_overlay` depends on it, and `xrCreateSession` has `XR_ERROR_LIMIT_REACHED` for runtimes that cannot. Our runtime allows any number, and their events share the instance's queue, so an application has to read the `session` field of each event. Both sessions can also reach `FOCUSED` here, because there is no input to arbitrate; a runtime with controllers gives focus to one at a time.
+- **One instance can own several sessions.** Nothing in the core API forbids it. `xrCreateSession` is allowed to fail with `XR_ERROR_LIMIT_REACHED` once the runtime decides that it's had enough.
 - **The state and the queue can disagree for a moment.** A state change is written and then queued, so a second thread calling in between sees the new state before the application has been told about it. Applications are expected to poll on one thread, and to treat events as the source of truth.
 
 ## What is still missing
 
-The session begins, runs and ends, but it began against a view configuration that the runtime simply declared. The next chapter makes the runtime answer the question properly, with `xrEnumerateViewConfigurations` and the two functions that describe a configuration's properties and views.
+The session begins, runs and ends, but it began against a hardcoded view configuration. The next chapter makes the runtime answer the question properly, with `xrEnumerateViewConfigurations` and the two functions that describe a configuration's properties and views.

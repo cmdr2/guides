@@ -95,19 +95,14 @@ impl System {
 /// function that takes one takes the instance alongside it, and this checks the pair. The two
 /// failures are different errors, because an application can tell them apart.
 pub fn get(instance: xr::Instance, system_id: xr::SystemId) -> Result<System, xr::Result> {
-    let Some(instance_obj) = instance::get(instance) else {
-        return Err(xr::Result::ERROR_HANDLE_INVALID);
-    };
+    let instance_obj = instance::get(instance).ok_or(xr::Result::ERROR_HANDLE_INVALID)?;
 
-    let found = usize::try_from(system_id.into_raw())
+    usize::try_from(system_id.into_raw())
         .ok()
         .and_then(|index| index.checked_sub(1))
-        .and_then(|index| instance_obj.systems.get(index));
-
-    match found {
-        Some(system) => Ok(system.clone()),
-        None => Err(xr::Result::ERROR_SYSTEM_INVALID),
-    }
+        .and_then(|index| instance_obj.systems.get(index))
+        .cloned()
+        .ok_or(xr::Result::ERROR_SYSTEM_INVALID)
 }
 
 pub unsafe extern "system" fn get_system(

@@ -234,10 +234,9 @@ pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
         // Ending is only allowed once the runtime has asked for the session to stop. The session
         // stops running either way, because the specification says an error from this function
         // still leaves the application without a running session.
-        let stopping = state.state == xr::SessionState::STOPPING;
         state.running = false;
         state.primary_view_configuration_type = None;
-        if !stopping {
+        if state.state != xr::SessionState::STOPPING {
             return xr::Result::ERROR_SESSION_NOT_STOPPING;
         }
         state.exit_requested
