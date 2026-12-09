@@ -1,6 +1,6 @@
 # 7. View configurations
 
-> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. It was created for myself, and built iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through it. Sorry about the AI-isms in the text, just get past it. :)
+> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. It was created for myself, and built iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through them. Sorry about the AI-isms in the text, just get past it. :)
 
 In the [session chapter](06-session.md), `xrBeginSession` accepted `PRIMARY_STEREO` because that value was written into the runtime. The application had no way to ask what a system supports, or how many views it has to render.
 
@@ -441,4 +441,4 @@ ok
 
 ## What is still missing
 
-The application now knows everything about the session except how to draw into it. The next chapter covers swapchains, the images the runtime hands out for each view, and then the frame loop that puts them on the display.
+The application now knows everything about the session except how to draw into it, and how often. The next chapter is the frame loop: the three functions an application calls for every frame, the throttle behind them, and the runtime's first pictures. Swapchains come after it, and the application's own content arrives with them.

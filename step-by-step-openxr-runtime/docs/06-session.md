@@ -1,6 +1,6 @@
 # 6. The session
 
-> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. It was created for myself, and built iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through it. Sorry about the AI-isms in the text, just get past it. :)
+> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. It was created for myself, and built iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through them. Sorry about the AI-isms in the text, just get past it. :)
 
 A session is the object an application creates when it starts running XR content on a system. It is created with `xrCreateSession` from a system id, and the rest of the application's XR work hangs off it: swapchains are created from the session, input arrives through it, and its frames are what the runtime composes onto the display. Creating a session also fixes the graphics API the application will render with, which is why `xrCreateSession` expects a graphics binding in its `next` chain. We'll introduce graphics APIs in a future chapter.
 
