@@ -196,8 +196,7 @@ pub unsafe extern "system" fn enumerate_instance_extension_properties(
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
 
-    let count = capacity as usize;
-    if count < total {
+    if (capacity as usize) < total {
         return xr::Result::ERROR_SIZE_INSUFFICIENT;
     }
 
