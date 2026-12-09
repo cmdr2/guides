@@ -47,13 +47,13 @@ pub struct View {
 }
 
 impl View {
-    /// The one view size this runtime offers, used for both eyes.
-    fn demo() -> Self {
+    /// A view that can be rendered at one fixed size, with no multisampling.
+    fn new(width: u32, height: u32) -> Self {
         Self {
-            recommended_image_rect_width: PANEL_WIDTH,
-            max_image_rect_width: PANEL_WIDTH,
-            recommended_image_rect_height: PANEL_HEIGHT,
-            max_image_rect_height: PANEL_HEIGHT,
+            recommended_image_rect_width: width,
+            max_image_rect_width: width,
+            recommended_image_rect_height: height,
+            max_image_rect_height: height,
             // The runtime does not render anything yet, so it asks for no multisampling. The
             // swapchain chapter is where a real value starts to matter.
             recommended_swapchain_sample_count: 1,
@@ -72,7 +72,10 @@ pub fn supported() -> Vec<System> {
         view_configurations: vec![ViewConfiguration {
             view_configuration_type: xr::ViewConfigurationType::PRIMARY_STEREO,
             // Left eye first, then right eye, as the specification requires for stereo.
-            views: vec![View::demo(), View::demo()],
+            views: vec![
+                View::new(PANEL_WIDTH, PANEL_HEIGHT),
+                View::new(PANEL_WIDTH, PANEL_HEIGHT),
+            ],
         }],
     }]
 }

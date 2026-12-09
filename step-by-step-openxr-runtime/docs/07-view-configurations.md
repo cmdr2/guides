@@ -4,33 +4,33 @@ In the [session chapter](06-session.md), `xrBeginSession` accepted `PRIMARY_STER
 
 This chapter adds the three functions of the specification's [View Configurations](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#view_configurations) chapter, which answer both questions, and replaces the hardcoded check with one that asks the system.
 
-## What a view configuration is
+## What's a view configuration?
 
 A view configuration is a named set of views, and a view is one image the application renders. The name fixes both the count and the meaning of each index:
 
-* `PRIMARY_MONO` has one view, for a single screen.
-* `PRIMARY_STEREO` has two, with index 0 as the left eye and index 1 as the right eye.
-* `PRIMARY_STEREO_WITH_FOVEATED_INSET` has four, which adds two higher resolution insets for foveated rendering.
+- `PRIMARY_MONO` has one view, for a single screen.
+- `PRIMARY_STEREO` has two, with index 0 as the left eye and index 1 as the right eye.
+- `PRIMARY_STEREO_WITH_FOVEATED_INSET` has four, which adds two higher resolution insets for foveated rendering.
 
 The application picks one when it calls `xrBeginSession`, and it stays chosen until the session ends. Everything the session renders is expressed against that configuration: a projection layer carries one projection per view, in index order.
 
 !!! Warning "Tech Debt"
 
-	The demo runtime supports `PRIMARY_STEREO` and nothing else. Mono would need one image and foveated inset four, so each configuration added here is another shape that the swapchain chapter has to handle. One is enough to get through it.
+    The demo runtime supports `PRIMARY_STEREO` and nothing else. Mono would need one image and foveated inset four, so each configuration added here is another shape that the swapchain chapter has to handle. One is enough to get through it.
 
 !!! Note
 
-	`fovMutable` is the other field of `XrViewConfigurationProperties`. It is `XR_TRUE` when the application may ask for a different field of view than the display was built for, which is useful for projectors and CAVE setups. We answer `XR_FALSE`, because a head mounted display has fixed optics.
+    `fovMutable` is the other field of `XrViewConfigurationProperties`. It is `XR_TRUE` when the application may ask for a different field of view than the display was built for, which is useful for projectors and CAVE setups. We answer `XR_FALSE`, because a head mounted display has fixed optics.
 
-## Where the numbers live
+## Define the view
 
-The system already has a form factor. Now it also has its view configurations, with the size of each view. In `src/system.rs`:
+In `src/system.rs`:
 
 ```rust
 /// The size of one eye's panel in the demo headset, in pixels.
 ///
-/// A real runtime asks the platform driver for these. Nothing here is measured, so the numbers
-/// are borrowed from a common headset to make the output of the examples look plausible.
+/// A real runtime asks the platform driver for these. The numbers are borrowed
+/// from a common headset to make the output of the examples look plausible.
 const PANEL_WIDTH: u32 = 2064;
 const PANEL_HEIGHT: u32 = 2208;
 ```
@@ -65,13 +65,13 @@ pub struct View {
 }
 
 impl View {
-    /// The one view size this runtime offers, used for both eyes.
-    fn demo() -> Self {
+    /// A view that can be rendered at one fixed size, with no multisampling.
+    fn new(width: u32, height: u32) -> Self {
         Self {
-            recommended_image_rect_width: PANEL_WIDTH,
-            max_image_rect_width: PANEL_WIDTH,
-            recommended_image_rect_height: PANEL_HEIGHT,
-            max_image_rect_height: PANEL_HEIGHT,
+            recommended_image_rect_width: width,
+            max_image_rect_width: width,
+            recommended_image_rect_height: height,
+            max_image_rect_height: height,
             // The runtime does not render anything yet, so it asks for no multisampling. The
             // swapchain chapter is where a real value starts to matter.
             recommended_swapchain_sample_count: 1,
@@ -90,7 +90,10 @@ pub fn supported() -> Vec<System> {
         view_configurations: vec![ViewConfiguration {
             view_configuration_type: xr::ViewConfigurationType::PRIMARY_STEREO,
             // Left eye first, then right eye, as the specification requires for stereo.
-            views: vec![View::demo(), View::demo()],
+            views: vec![
+                View::new(PANEL_WIDTH, PANEL_HEIGHT),
+                View::new(PANEL_WIDTH, PANEL_HEIGHT),
+            ],
         }],
     }]
 }
@@ -98,15 +101,15 @@ pub fn supported() -> Vec<System> {
 
 `View` is our own type rather than `XrViewConfigurationView`. The API structure starts with `type` and `next`, and both of those belong to the application: it says what type it is passing, and it may hang extension structures off the chain. A runtime that kept the API struct internally would have to remember not to write those two fields back. Keeping our own type makes the split obvious, and the enumeration function below copies field by field.
 
-Recommended equal to max is honest for this runtime. A real one can recommend a size smaller than the panel supports and still accept rects up to the max.
+A real runtime can recommend a size smaller than the panel supports and still accept rects up to the max.
 
-The sample counts are about multisampling a view, not about the swapchain format. The specification wants them per view because a foveated setup can sample the insets differently from the wide view. `1` means no multisampling, which is all a runtime that renders nothing can ask for.
+The sample counts are about multisampling a view, not about the swapchain format. The specification wants them per view because a foveated setup can sample the insets differently from the wide view. `1` means no multisampling.
 
 !!! Warning "Tech Debt"
 
-	The panel size and the sample counts are invented. A real runtime asks the platform driver for the resolution of each eye's display and for the sample counts the compositor can handle. Nothing here is measured, so the numbers are borrowed from a common headset to make the examples look plausible.
+    The panel size and the sample counts are dummy values. A real runtime asks the platform driver for the resolution of each eye's display and for the sample counts the compositor can handle.
 
-One accessor lets the three functions and `xrBeginSession` look configurations up the same way:
+Let's add a useful accessor that looks up configurations:
 
 ```rust
 impl System {
@@ -145,11 +148,9 @@ The check in `xrBeginSession` can now ask the system. In `src/session.rs`, repla
 
 and delete the four lines that compared against `PRIMARY_STEREO`. The rest of the function is unchanged, and the error code the application sees is the same. What changed is who decides.
 
-The session chapter could not have written this check, because there was no way for an application to ask what a system supports, and nowhere for the runtime to keep the answer. The check is three lines now that both exist.
-
 ## Enumerating view configurations
 
-The first of the three functions, below `get_system`:
+The first of the three functions, in `src/system.rs` below `get_system`:
 
 ```rust
 pub unsafe extern "system" fn enumerate_view_configurations(
@@ -196,7 +197,7 @@ This is the [two-call idiom](https://registry.khronos.org/OpenXR/specs/1.1/html/
 
 !!! Note
 
-	The specification says a runtime must return identical contents for the lifetime of the instance. We do, because the list is a constant. A runtime that discovers hardware later, or that changes resolution on the fly, has to keep its answers stable per instance instead.
+    The specification says a runtime must return identical contents for the lifetime of the instance. We do, because the list is a constant. A runtime that discovers hardware later, or that changes resolution on the fly, has to keep its answers stable per instance instead.
 
 ## View configuration properties
 
@@ -235,8 +236,6 @@ pub unsafe extern "system" fn get_view_configuration_properties(
     xr::Result::SUCCESS
 }
 ```
-
-In this function the view configuration arrives as an argument, not as a field of the structure. `XrViewConfigurationType` is the third parameter, and the structure it fills is an output that repeats it. Getting that backwards is an easy mistake, and the check on `properties.ty` catches an application that passes the wrong structure entirely.
 
 ## Enumerating views
 
@@ -300,7 +299,7 @@ The field-by-field copy is why we keep our own `View` type. `XrViewConfiguration
 
 !!! Tip
 
-	`recommendedImageRectWidth` and `maxImageRectWidth` are the ones to read first when a rendering bug looks like a stretched image. The recommended size is what the runtime wants the application to render; the max is the cap on what it will accept. Applications that ignore the recommendation usually still work, and look wrong.
+    `recommendedImageRectWidth` and `maxImageRectWidth` are the ones to read first when a rendering bug looks like a stretched image. The recommended size is what the runtime wants the application to render; the max is the cap on what it will accept. Applications that ignore the recommendation usually still work, and look wrong.
 
 ## Dispatch
 
@@ -311,8 +310,6 @@ Three names in `instance_function`, next to `xrGetSystem`:
         "xrGetViewConfigurationProperties" => system::get_view_configuration_properties,
         "xrEnumerateViewConfigurationViews" => system::enumerate_view_configuration_views,
 ```
-
-They live in `system.rs` because all three take an instance and a system id and answer questions about the hardware. A runtime with several platform backends would probably split them out.
 
 ## Build and test
 
@@ -429,21 +426,16 @@ state: EXITING at 1000235600ns
 ok
 ```
 
-The mono attempt is where the two chapters differ. In the [previous chapter](06-session.md) that call failed as well, because the runtime had the answer hardcoded. Now the application can ask first, get one entry back, and see for itself that mono is not on the list. The error code is the same, but the application no longer has to find out by failing.
-
-`fov mutable: 0` is pyopenxr printing the `XrBool32` as a number rather than a Python boolean.
-
 !!! Tip
 
-	Ask for a view configuration the runtime does not have, say `PRIMARY_STEREO_WITH_FOVEATED_INSET`, in both `xrGetViewConfigurationProperties` and `xrEnumerateViewConfigurationViews`. Both should answer `XR_ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED` rather than an empty list, and the specification requires it.
+    Ask for a view configuration the runtime does not have, say `PRIMARY_STEREO_WITH_FOVEATED_INSET`, in both `xrGetViewConfigurationProperties` and `xrEnumerateViewConfigurationViews`. Both should answer `XR_ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED` rather than an empty list, and the specification requires it.
 
 ## Rules that will matter later
 
-* **The view count is the length of a layer's view array.** A projection layer for `PRIMARY_STEREO` has to carry exactly two `XrCompositionLayerProjectionView` entries, index 0 left and 1 right. The swapchain chapter is where the count starts to matter, and the frame loop is where it is checked.
-* **Rect sizes are recommendations with a cap.** Nothing stops an application from rendering at the max size, or at a smaller one, as long as it stays inside the max. The runtime has to accept any rect up to the cap.
-* **Sample counts are about multisampling.** They are not related to the swapchain format, and the two numbers are a recommendation and a ceiling, not a fixed pair.
-* **`fovMutable` is per configuration, not per view.** Core OpenXR has no way to ask for a different per-eye field of view, and a runtime that reports `XR_FALSE` is saying the application should not try.
-* **The answers are stable for the instance.** An application may cache them, which means a runtime that changes its mind has to use a new instance to do it.
+- **The view count is the length of a layer's view array.** A projection layer for `PRIMARY_STEREO` has to carry exactly two `XrCompositionLayerProjectionView` entries, index 0 left and 1 right. The swapchain chapter is where the count starts to matter, and the frame loop is where it is checked.
+- **Rect sizes are recommendations with a cap.** Nothing stops an application from rendering at the max size, or at a smaller one, as long as it stays inside the max. The runtime has to accept any rect up to the cap.
+- **`fovMutable` is per configuration, not per view.** Core OpenXR has no way to ask for a different per-eye field of view, and a runtime that reports `XR_FALSE` is saying the application should not try.
+- **The answers are stable for the instance.** An application may cache them, which means a runtime that changes its mind has to use a new instance to do it.
 
 ## What is still missing
 
