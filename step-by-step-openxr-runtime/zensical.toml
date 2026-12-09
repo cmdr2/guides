@@ -7,6 +7,8 @@ site_url = "https://cmdr2.github.io/guides/step-by-step-openxr-runtime/"
 repo_url = "https://github.com/cmdr2/guides"
 edit_uri = "edit/main/step-by-step-openxr-runtime/docs"
 
+extra_css = ["stylesheets/extra.css"]
+
 nav = [
   { "Overview" = "index.md" },
   { "1. OpenXR and the loader" = "01-openxr.md" },
