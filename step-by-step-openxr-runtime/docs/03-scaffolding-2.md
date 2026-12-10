@@ -1,7 +1,5 @@
 # 3. Scaffolding, part 2
 
-> Yes, this was written using AI. No, it wasn't vibe-coded/one-shotted. I generated it for myself, iteratively over time, as I learnt about each new concept. Chapters were edited often to flow better while I worked through them. Sorry about the AI-isms in the text, just get past it. :)
-
 In the previous step, the loader found our library, negotiated with it, and got a fake instance handle back. Before the instance becomes a real object, this step adds the three pieces of shared code that every chapter after it leans on: a registry that maps handles to objects, helpers for the fixed-size string arrays OpenXR passes around, and the name lookups behind `xrResultToString` and `xrStructureTypeToString`.
 
 Most of it goes into a new file, `src/utils.rs`. The two string functions are entry points, so they join `xrGetInstanceProcAddr` in `src/dispatch.rs`. Nothing here is reachable from an application yet, so this step ends with a build alone. The next chapter puts all of it to work.
