@@ -2,9 +2,9 @@
 
 An XR application does not draw one picture. It draws one picture per refresh of the display, ninety times a second, until the user stops it. The runtime decides when each of those pictures starts and when it reaches the display. Everything in this chapter is about that loop.
 
-Three functions sit at its centre: `xrWaitFrame`, `xrBeginFrame` and `xrEndFrame`. Every application calls all three on every frame, whatever else it does, which makes them the spine that the later chapters hang off.
+Three functions sit at its centre: `xrWaitFrame`, `xrBeginFrame` and `xrEndFrame`. Every application calls all three on every frame.
 
-This chapter adds those three functions and the state they share. It does not draw anything yet, because the application has nothing to draw into, so a frame that reaches the runtime is checked and then dropped. The next chapter adds the graphics binding and the swapchains, which is what an application needs before it can render anything, and the frames it draws end up in a file.
+This chapter adds those three functions and the state they share. It does not draw anything yet, because the runtime doesn't yet have a texture that can be drawn into. So a frame that reaches the runtime is checked and then dropped. The next chapter adds the graphics binding and the swapchains, which is what an application needs before it can render anything.
 
 ## The loop
 
@@ -26,28 +26,26 @@ while session_is_running:
     ))
 ```
 
-`xrWaitFrame` is the only call in the API that is allowed to block. It is the runtime's throttle: it holds the application until the moment it should start drawing, and it answers with the time the runtime predicts that frame will be on the display. Every other decision in the frame, from the pose to the projection, is made against that one number.
+`xrWaitFrame` tells the application when its next frame will be shown and whether to draw it. It is the only call in the API that is allowed to block. It is the runtime's throttle: it holds the application until the moment it should start drawing. Every other decision in the frame, from the pose to the projection, is made against that one predicted display time.
 
-`xrBeginFrame` marks the start of the work. It tells the runtime that the frame it handed out is being drawn, which is what lets the next `xrWaitFrame` return.
+`xrBeginFrame` starts the frame. It tells the runtime that the frame is being drawn, which is what lets the next `xrWaitFrame` return.
 
-`xrEndFrame` hands over the composition layers. It is the only function in the API that can put something in front of the user's eyes, so it is also the only place where the runtime composes anything. An `xrEndFrame` with no layers is not a mistake: the specification says the display is cleared.
+`xrEndFrame` submits the frame for composition. It is the only function in the API that can put something in front of the user's eyes, so it is also the only place where the runtime composes anything. An `xrEndFrame` with no layers is not a mistake: the specification says the display is cleared.
 
 ## The rules that hold them together
 
 The three functions share one small state machine, and the specification is specific about each way of getting it wrong:
 
-| Call                                            | Result                                 |
-| ----------------------------------------------- | -------------------------------------- |
-| `xrBeginFrame` without a successful wait        | `XR_ERROR_CALL_ORDER_INVALID`          |
-| A second `xrBeginFrame` before an end           | `XR_FRAME_DISCARDED`, which is success |
-| `xrEndFrame` without a successful begin         | `XR_ERROR_CALL_ORDER_INVALID`          |
-| `xrWaitFrame` while the last frame is not begun | Blocks until it is begun               |
-| Any of the three while the session is idle      | `XR_ERROR_SESSION_NOT_RUNNING`         |
-| `xrBeginSession` starts a new session           | The frame order resets                 |
+| Call                                            | Result                                    |
+| ----------------------------------------------- | ----------------------------------------- |
+| `xrBeginFrame` without a successful wait        | `XR_ERROR_CALL_ORDER_INVALID`             |
+| A second `xrBeginFrame` before an end           | `XR_FRAME_DISCARDED`, which is success    |
+| `xrEndFrame` without a successful begin         | `XR_ERROR_CALL_ORDER_INVALID`             |
+| `xrWaitFrame` while the last frame is not begun | Blocks until it is begun, unless stopping |
+| Any of the three while the session is idle      | `XR_ERROR_SESSION_NOT_RUNNING`            |
+| `xrBeginSession` starts a new session           | The frame order resets                    |
 
 `XR_FRAME_DISCARDED` is a success code on purpose. The application has thrown away a frame it had already started, which is something a renderer does when it changes resolution or reloads a scene. There is nothing for it to fix, so the runtime reports what it did and carries on.
-
-The blocking rule is the one that surprises people. `xrWaitFrame` may not hand out a display time while the application still has the previous one in hand, because a pipelined renderer would then run two frames ahead of the display and add latency instead of hiding it.
 
 ## The frame state
 
@@ -56,47 +54,37 @@ The state that all three functions share goes in `src/session.rs`. Start with th
 ```rust
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 
-use openxr_sys as xr;
-use xr::Handle;
-
-use crate::events::{self, Event};
-use crate::instance;
-use crate::system;
-use crate::utils::{self, Registry};
-```
-
-```rust
-/// Where the frame functions are in their cycle.
+/// The state of the frame functions.
 ///
-/// The three functions only accept the call that follows the last one: `xrWaitFrame` hands out a
-/// display time, `xrBeginFrame` claims it, and `xrEndFrame` finishes the frame. Those two times
-/// are the whole state machine, and they live here because they change together and always under
-/// the same lock.
+/// `xrWaitFrame` tells the application when its next frame will be shown and whether to draw it.
+/// `xrBeginFrame` starts the frame. `xrEndFrame` submits the frame for composition. A new
+/// prediction can be handed out before the frame in progress ends, so the two stages are tracked
+/// separately.
 #[derive(Debug)]
 struct Frame {
-    /// A display time the application has not begun to render for yet.
-    waited: Option<xr::Time>,
-    /// The display time of the frame between `xrBeginFrame` and `xrEndFrame`.
-    in_progress: Option<xr::Time>,
-    /// The last prediction, in nanoseconds. Display times only ever move forward.
-    last_prediction: i64,
+    /// The predicted display time from the last `xrWaitFrame`.
+    predicted_display_time: xr::Time,
+    /// A prediction was handed out and `xrBeginFrame` has not claimed it yet.
+    prediction_unclaimed: bool,
+    /// True between `xrBeginFrame` and `xrEndFrame`.
+    in_progress: bool,
 }
 
 impl Frame {
-    /// The state a session is in when it starts running: nothing handed out, nothing in progress.
+    /// The state a session is in when it starts running: nothing handed out, no frame in progress.
     fn new() -> Self {
         Self {
-            waited: None,
-            in_progress: None,
-            last_prediction: 0,
+            predicted_display_time: xr::Time::from_nanos(0),
+            prediction_unclaimed: false,
+            in_progress: false,
         }
     }
 }
 ```
 
-Two optional times are the whole call order. `waited` is set by `xrWaitFrame` and taken by `xrBeginFrame`. `in_progress` is set by `xrBeginFrame` and taken by `xrEndFrame`. A frame is finished when both are `None`. Anything that does not fit that sequence is a call out of order, and the code below can see it by looking at those two fields.
+`predicted_display_time` is the number the application renders against, and the two flags are the call order. `prediction_unclaimed` is set by `xrWaitFrame` and cleared by `xrBeginFrame`. `in_progress` is set by `xrBeginFrame` and cleared by `xrEndFrame`. A frame is finished when both flags are false. Anything that does not fit that sequence is a call out of order, and the code below can see it by looking at those two flags.
 
-`last_prediction` is the other half. The specification says predicted display times only ever move forward, and a clock that is adjusted backwards must not produce one that does not.
+`predicted_display_time` has a second job. The specification says predicted display times only ever move forward, and a clock that is adjusted backwards must not produce one that does not. The next prediction is the later of the display grid and this value plus one nanosecond, so it is always later than the one before.
 
 Now give the session the frame and the thing it waits on:
 
@@ -195,25 +183,30 @@ pub unsafe extern "system" fn wait_frame(
     }
 
     // One `xrBeginFrame` belongs to each `xrWaitFrame`, so this call waits until the frame it
-    // handed out last time has been begun.
-    if state.frame.waited.is_some() {
+    // handed out last time has been begun. A stopping session is never going to begin it, so
+    // the wait lets go and the application can see the STOPPING event.
+    if state.frame.prediction_unclaimed && state.state != xr::SessionState::STOPPING {
         log::warn!("xrWaitFrame: blocking until the last display time is begun");
     }
-    while state.frame.waited.is_some() {
+    while state.frame.prediction_unclaimed && state.state != xr::SessionState::STOPPING {
         state = session_obj.frame_begun.wait(state).unwrap();
         if !state.running {
             return xr::Result::ERROR_SESSION_NOT_RUNNING;
         }
     }
 
-    // Throttling happens here and nowhere else: the application starts the next frame when the
-    // next display interval begins. Rounding up to a multiple of the period puts the start times
-    // on the display's grid instead of on the application's.
+    // Throttling happens here and nowhere else. The display time is the next point on our fixed
+    // grid, which starts when the runtime does, not when the display's vsync does. The
+    // application is woken a third of a period before it, so it has time to render. That lead is
+    // a guess, not a measurement.
     let period = display_period().as_nanos();
+    let lead = period / 3;
     let now = utils::time_now().as_nanos();
-    let predicted = (now.div_euclid(period) * period + period).max(state.frame.last_prediction + 1);
+    let predicted_nanos = (state.frame.predicted_display_time.as_nanos() + period)
+        .max((now + lead).div_euclid(period) * period + period);
+    let wake = predicted_nanos - lead;
 
-    let sleep = predicted - now;
+    let sleep = wake - now;
     // Not while holding the lock, no matter how short the sleep is: the guard is shared with the
     // functions the application calls from its render thread.
     drop(state);
@@ -226,29 +219,49 @@ pub unsafe extern "system" fn wait_frame(
         return xr::Result::ERROR_SESSION_NOT_RUNNING;
     }
 
-    let predicted = xr::Time::from_nanos(predicted);
-    state.frame.waited = Some(predicted);
-    state.frame.last_prediction = predicted.as_nanos();
+    let predicted = xr::Time::from_nanos(predicted_nanos);
+    state.frame.predicted_display_time = predicted;
+    state.frame.prediction_unclaimed = true;
 
-    frame_state_out.predicted_display_time = predicted;
-    // There is no other application and no modal dialog in front of this session, so the
-    // application always renders. A runtime with more than one session would not be this simple.
-    frame_state_out.should_render = xr::TRUE;
+    *frame_state_out = xr::FrameState {
+        ty: xr::FrameState::TYPE,
+        next: std::ptr::null_mut(),
+        predicted_display_time: predicted,
+        predicted_display_period: display_period(),
+        // A stopping session is about to end, so there is nothing left to render for.
+        should_render: if state.state == xr::SessionState::STOPPING {
+            xr::FALSE
+        } else {
+            xr::TRUE
+        },
+    };
 
     log::debug!("xrWaitFrame: display time {}", predicted.as_nanos());
     xr::Result::SUCCESS
 }
 ```
 
-The prediction is a rounding, not a clock. `now.div_euclid(period) * period` is the start of the display interval the runtime is inside, and adding one period is the start of the next one. Because the sum is taken from the epoch and not from when the application started, every session on the machine lands on the same grid.
+`predictedDisplayPeriod` tells the application how long one interval is, so a pipelined renderer can work out which of the next few intervals it is aiming for. `shouldRender` is `XR_FALSE` when the runtime does not want a frame drawn, for example while the session is `SYNCHRONIZED` and the user is in a system menu.
 
-The other half of the rule matters more in practice. If the application finished the last frame quickly, this call sleeps. If it took longer than a period, the call returns immediately, because the next interval has already begun. A runtime cannot make an application faster by throttling it, and it must not try: a late frame is late.
+That last case is why the wait checks `state.state`. A session that is `STOPPING` is never going to begin the frame it owes, so the loop does not block on it, and the frame state it returns has `shouldRender` set to `XR_FALSE`. The application has to be able to leave `xrWaitFrame` to see the event and end the session.
 
-`predictedDisplayPeriod` tells the application how long one interval is, so a pipelined renderer can work out which of the next few intervals it is aiming for. `shouldRender` is `XR_FALSE` when the runtime does not want a frame drawn, for example while the session is `SYNCHRONIZED` and the user is in a system menu. This runtime has nowhere to hide a frame and no user, so it always says yes.
+`xrRequestExitSession` sets that state, so it has to wake the same condvar. Add one line to it in `src/session.rs`, after the transition:
 
-!!! Note
+```rust
+    transition(session, xr::SessionState::STOPPING);
+    // A thread blocked in `xrWaitFrame` has to find out that the session is stopping.
+    session_obj.frame_begun.notify_all();
+```
 
-    The prediction could be much better. The specification asks for the time the frame will actually be displayed, which is the start of the interval plus however long the compositor takes. We return the start of the interval, so we are early by the composition time. The compositor chapter cares, because a pose that is a few milliseconds off shows as judder.
+`xrEndSession` already does this, which is why a session that is ended normally cannot leave a thread asleep.
+
+!!! Warning "Tech Debt"
+
+    The pacing is deliberately naive. The runtime wakes the application a third of a period before the display time and hopes that is enough to render. It does not measure the frame time, adapt to a slow application, or react to a missed frame. Real runtimes have a pacing policy for all of that. For e.g. [Meta's FrameSync](https://developers.meta.com/vr/essentials/framesync/) and Monado's [`pacing_app`](https://gitlab.freedesktop.org/monado/monado/-/blob/main/src/xrt/auxiliary/util/u_pacing_app.c).
+
+!!! Warning "Tech Debt"
+
+    `display_period()` is currently a constant and every prediction is a multiple of it, with the runtime's own epoch as the origin (instead of when the display actually started). A real runtime reads the display's actual vsync times from the platform, so it follows the real period and the real starting point.
 
 ## xrBeginFrame
 
@@ -274,28 +287,32 @@ pub unsafe extern "system" fn begin_frame(
         return xr::Result::ERROR_SESSION_NOT_RUNNING;
     }
 
-    let Some(display_time) = state.frame.waited.take() else {
-        // Beginning twice without ending in between throws the frame that was in progress away.
-        // That is a success code, because the application has nothing to fix and should carry on.
-        return if state.frame.in_progress.is_some() {
-            log::warn!("xrBeginFrame: discarded the frame that was in progress");
-            xr::Result::FRAME_DISCARDED
-        } else {
-            xr::Result::ERROR_CALL_ORDER_INVALID
-        };
-    };
+    // A begin while a frame is already in progress discards that frame. If the application
+    // waited for a new prediction, this begin refers to it; otherwise the frame in progress is
+    // left alone so the application can still end it.
+    if state.frame.in_progress {
+        log::warn!("xrBeginFrame: discarded the frame that was in progress");
+        state.frame.prediction_unclaimed = false;
+        session_obj.frame_begun.notify_all();
+        return xr::Result::FRAME_DISCARDED;
+    }
 
-    state.frame.in_progress = Some(display_time);
-    // The frame this display time belongs to is being drawn, so `xrWaitFrame` may hand out the
-    // next one.
+    // Without a frame in progress, begin needs a prediction that no other begin has claimed.
+    if !state.frame.prediction_unclaimed {
+        return xr::Result::ERROR_CALL_ORDER_INVALID;
+    }
+
+    state.frame.prediction_unclaimed = false;
+    state.frame.in_progress = true;
+    // The frame for this prediction is being drawn, so `xrWaitFrame` may hand out the next one.
     session_obj.frame_begun.notify_all();
     xr::Result::SUCCESS
 }
 ```
 
-Taking the display time out of `waited` is what makes this function safe to call once per wait. The `else` branch is the two ways to have no display time: with a frame already in progress, the application has begun twice, and the second begin discards the first frame. Without one, there was no wait at all.
+A begin while a frame is in progress returns `XR_FRAME_DISCARDED`. The frame that was in progress is forfeited, and if the application waited for a new prediction, this begin refers to it. The new frame is now the one in progress, and the application can end it. If there was no new prediction, the frame in progress is left alone so the application can still end it.
 
-The frame that was discarded is left in progress rather than cleared. An application that gets `XR_FRAME_DISCARDED` can still end the frame it was working on, and the alternative would be to report a second error for the end of a frame the runtime itself threw away.
+Without a frame in progress, begin needs a prediction that no other begin has claimed. If there is none, the application began without waiting, which is `XR_ERROR_CALL_ORDER_INVALID`. Clearing `prediction_unclaimed` is what lets the next wait proceed, and the notification wakes a wait that was blocked on the previous frame.
 
 ## xrEndFrame
 
@@ -321,15 +338,16 @@ pub unsafe extern "system" fn end_frame(
     if !state.running {
         return xr::Result::ERROR_SESSION_NOT_RUNNING;
     }
-    // Every end needs a begin before it, and taking the display time is what marks the frame as
+    // Every end needs a begin before it, and clearing the flag is what marks the frame as
     // finished.
-    let Some(display_time) = state.frame.in_progress.take() else {
-        // The application ended a frame it never began, so the display time it is still holding
+    if !state.frame.in_progress {
+        // The application ended a frame it never began, so the prediction it is still holding
         // goes with it. Keeping it would make the next `xrWaitFrame` wait for a begin that is
         // never coming.
-        state.frame.waited = None;
+        state.frame.prediction_unclaimed = false;
         return xr::Result::ERROR_CALL_ORDER_INVALID;
-    };
+    }
+    state.frame.in_progress = false;
 
     // The panel shows the world. There is no camera to blend a picture of the room with.
     if end_info.environment_blend_mode != xr::EnvironmentBlendMode::OPAQUE {
@@ -348,7 +366,7 @@ pub unsafe extern "system" fn end_frame(
 
     log::debug!(
         "xrEndFrame: display time {}, {} layers",
-        display_time.as_nanos(),
+        end_info.display_time.as_nanos(),
         end_info.layer_count
     );
     xr::Result::SUCCESS
@@ -357,9 +375,9 @@ pub unsafe extern "system" fn end_frame(
 
 Four things are worth pointing at.
 
-The display time is taken out of the state before the checks that follow it, so an error still ends the frame. The specification says an application should discard a frame that `xrEndFrame` rejected rather than submit it again, which only works if the runtime has already moved on.
+`in_progress` is cleared before the checks that follow it, so an error still ends the frame. The specification says an application should discard a frame that `xrEndFrame` rejected rather than submit it again, which only works if the runtime has already moved on.
 
-The error for a frame that was never begun also drops the display time the application is still holding. That time belongs to a frame the application never started, and without this the next `xrWaitFrame` would block waiting for it forever. A call order mistake should not hang the process.
+The error for a frame that was never begun also drops the prediction the application is still holding. That prediction belongs to a frame the application never started, and without this the next `xrWaitFrame` would block waiting for it forever. A call order mistake should not hang the process.
 
 The environment blend mode is the only field of `XrFrameEndInfo` besides the layers that tells the compositor what to do. `OPAQUE` means the picture covers the world completely, which is true of a headset with no camera. `ADDITIVE` and `ALPHA_BLEND` are for optical see-through glasses, and a runtime that has no such display must refuse them rather than show something wrong.
 
@@ -509,12 +527,12 @@ Every display time is exactly 11,111,111 nanoseconds after the one before it. No
 
 ## Rules that will matter later
 
-- **The throttle is a lower bound, not a schedule.** `xrWaitFrame` returns no earlier than the next interval, and later if the application is slow. A runtime that throttles by sleeping a fixed period drifts away from the display, and every pose it reports with drifts with it.
+- **The throttle is a lower bound, not a schedule.** `xrWaitFrame` wakes the application a third of a period before the display time, and later if the application is slow. A runtime that throttles by sleeping a fixed period drifts away from the display, and every pose it reports with drifts with it.
 - **One display time per frame.** The application renders against the time `xrWaitFrame` returned, and `xrEndFrame` names the same time back. `xrLocateViews` and `xrLocateSpace` take it, so the pose and the picture agree.
 - **The layer count is checked here.** From the swapchain chapter on, `layerCount` is no longer zero, and this function has to check every layer: the type, the swapchain's released image, and the rect inside it. All three errors come out of this one function.
 - **A frame does not wait for the GPU.** `xrEndFrame` is allowed to return before the picture is on the display, and `xrWaitFrame` is what keeps the application in step with it. A runtime that blocks in `xrEndFrame` adds latency without improving pacing.
 - **`xrWaitFrame` may run on another thread.** The specification allows the wait to be called from a different thread than the begin and the end, which is why the display time is passed through the session rather than kept in a thread-local anywhere.
-- **The session state limits the loop.** Nothing in this chapter checks the session state in `xrEndFrame` beyond `running`. A real runtime stops accepting frames when the session moves to `STOPPING` or `LOSS_PENDING`, and that check belongs with the state machine it reads.
+- **The session state limits the loop.** `xrWaitFrame` lets go and reports `shouldRender = XR_FALSE` when the session is `STOPPING`. `xrBeginFrame` and `xrEndFrame` still only check `running`; a real runtime also refuses frames in `STOPPING` and `LOSS_PENDING`, and that check belongs with the state machine it reads.
 
 ## What is still missing
 

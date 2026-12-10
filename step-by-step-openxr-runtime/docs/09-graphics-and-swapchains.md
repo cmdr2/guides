@@ -809,37 +809,26 @@ pub fn take_frame_images(session: xr::Session) -> Vec<Image> {
 }
 ```
 
-At the end of `xrEndFrame`, in place of the log line that stood there, the frame number is taken while the display time is still in hand, the session lock is released, and the images are read:
+At the end of `xrEndFrame`, in place of the log line that stood there, the session lock is released and the images are read:
 
 ```rust
-    let index = state.frame.finished;
-    state.frame.finished += 1;
     drop(state);
 
     // A finished frame does not name its images yet, because it carries no layers. Until it does,
     // the runtime reads back whatever the application released, and the output writes it out.
     let images = swapchain::take_frame_images(session);
-    graphics::present(index, &images);
+    graphics::present(&images);
 
     log::debug!(
         "xrEndFrame: display time {}, {} layers, {} images",
-        display_time.as_nanos(),
+        end_info.display_time.as_nanos(),
         end_info.layer_count,
         images.len()
     );
     xr::Result::SUCCESS
 ```
 
-`Frame` gains a counter for it, because a file needs a name:
-
-```rust
-    /// How many frames have been finished, which names the pictures the output writes.
-    finished: u64,
-```
-
-with `finished: 0` in `Frame::new`.
-
-The output is the rest of the same file:
+The output numbers the files itself, because it is the only place that knows how many it has written. The rest of the same file is the output:
 
 ```rust
 /// One image of a frame, in memory, eight bits per channel.
@@ -892,7 +881,7 @@ impl Output {
         }
     }
 
-    fn present(&mut self, index: u64, images: &[Image]) {
+    fn present(&mut self, images: &[Image]) {
         if self.written >= self.limit {
             if self.written == self.limit {
                 log::info!(
@@ -904,6 +893,9 @@ impl Output {
             }
             return;
         }
+
+        // The number of frames written so far is also the number in the file name.
+        let index = self.written;
         self.written += 1;
 
         for (eye, image) in images.iter().enumerate() {
@@ -938,8 +930,8 @@ fn write_png(path: &Path, image: &Image) -> Result<(), Box<dyn std::error::Error
 }
 
 /// Hands the images of one finished frame to the output.
-pub fn present(index: u64, images: &[Image]) {
-    OUTPUT.lock().unwrap().present(index, images);
+pub fn present(images: &[Image]) {
+    OUTPUT.lock().unwrap().present(images);
 }
 ```
 

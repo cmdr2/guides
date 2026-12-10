@@ -237,7 +237,7 @@ impl Output {
         }
     }
 
-    fn present(&mut self, index: u64, images: &[Image]) {
+    fn present(&mut self, images: &[Image]) {
         if self.written >= self.limit {
             if self.written == self.limit {
                 log::info!(
@@ -249,6 +249,9 @@ impl Output {
             }
             return;
         }
+
+        // The number of frames written so far is also the number in the file name.
+        let index = self.written;
         self.written += 1;
 
         for (eye, image) in images.iter().enumerate() {
@@ -283,6 +286,6 @@ fn write_png(path: &Path, image: &Image) -> Result<(), Box<dyn std::error::Error
 }
 
 /// Hands the images of one finished frame to the output.
-pub fn present(index: u64, images: &[Image]) {
-    OUTPUT.lock().unwrap().present(index, images);
+pub fn present(images: &[Image]) {
+    OUTPUT.lock().unwrap().present(images);
 }
