@@ -5,8 +5,10 @@
 
 mod dispatch;
 mod events;
+mod graphics;
 mod instance;
 mod session;
+mod swapchain;
 mod system;
 mod time;
 mod utils;

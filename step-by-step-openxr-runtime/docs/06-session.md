@@ -280,7 +280,7 @@ pub unsafe extern "system" fn begin_session(
     }
 
     // A real runtime walks these as the application's frames arrive, and only once the user is
-    // looking at them. We have no frame loop yet, so the session is focused as soon as it begins.
+    // looking at them. There is no user here, so the session is focused as soon as it begins.
     transition(session, xr::SessionState::SYNCHRONIZED);
     transition(session, xr::SessionState::VISIBLE);
     transition(session, xr::SessionState::FOCUSED);

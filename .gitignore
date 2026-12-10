@@ -8,6 +8,9 @@ build/
 # Rust build output of the step-by-step-openxr-runtime crate
 */source/target/
 
+# Frames written by the runtime's output
+*/source/output/
+
 # OS noise
 .DS_Store
 Thumbs.db

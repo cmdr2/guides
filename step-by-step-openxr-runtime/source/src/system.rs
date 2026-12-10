@@ -81,6 +81,15 @@ pub fn supported() -> Vec<System> {
 }
 
 impl System {
+    /// The largest image any of this system's views accepts.
+    pub fn max_image_rect(&self) -> Option<(u32, u32)> {
+        self.view_configurations
+            .iter()
+            .flat_map(|configuration| &configuration.views)
+            .map(|view| (view.max_image_rect_width, view.max_image_rect_height))
+            .max()
+    }
+
     /// Finds the configuration of a given type, if this system supports it.
     pub fn view_configuration(
         &self,

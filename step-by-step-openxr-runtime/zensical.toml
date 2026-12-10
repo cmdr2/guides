@@ -18,6 +18,8 @@ nav = [
   { "5. The system and the event queue" = "05-system.md" },
   { "6. The session" = "06-session.md" },
   { "7. View configurations" = "07-view-configurations.md" },
+  { "8. The frame loop" = "08-frame-loop.md" },
+  { "9. Graphics and swapchains" = "09-graphics-and-swapchains.md" },
 ]
 
 [project.theme]

@@ -439,4 +439,4 @@ ok
 
 ## What is still missing
 
-The application now knows everything about the session except how to draw into it, and how often. The next chapter is the frame loop: the three functions an application calls for every frame, the throttle behind them, and the runtime's first pictures. Swapchains come after it, and the application's own content arrives with them.
+The application now knows everything about the session except how to draw into it, and how often. The next chapter is the frame loop: the three functions an application calls for every frame, the throttle behind them, and the order they have to happen in. Drawing into the session comes after it.

@@ -4,13 +4,15 @@
 //! move to the application as an event. Most of the rules in this file are about which of those
 //! moves is allowed to happen when.
 
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 
 use openxr_sys as xr;
 use xr::Handle;
 
 use crate::events::{self, Event};
+use crate::graphics::{self, Graphics};
 use crate::instance;
+use crate::swapchain;
 use crate::system;
 use crate::time;
 use crate::utils::Registry;
@@ -23,6 +25,37 @@ struct State {
     exit_requested: bool,
     /// Chosen by the application in `xrBeginSession`, and cleared again by `xrEndSession`.
     primary_view_configuration_type: Option<xr::ViewConfigurationType>,
+    frame: Frame,
+}
+
+/// Where the frame functions are in their cycle.
+///
+/// The three functions only accept the call that follows the last one: `xrWaitFrame` hands out a
+/// display time, `xrBeginFrame` claims it, and `xrEndFrame` finishes the frame. Those two times
+/// are the whole state machine, and they live here because they change together and always under
+/// the same lock.
+#[derive(Debug)]
+struct Frame {
+    /// A display time the application has not begun to render for yet.
+    waited: Option<xr::Time>,
+    /// The display time of the frame between `xrBeginFrame` and `xrEndFrame`.
+    in_progress: Option<xr::Time>,
+    /// How many frames have been finished, which names the pictures the output writes.
+    finished: u64,
+    /// The last prediction, in nanoseconds. Display times only ever move forward.
+    last_prediction: i64,
+}
+
+impl Frame {
+    /// The state a session is in when it starts running: nothing handed out, nothing in progress.
+    fn new() -> Self {
+        Self {
+            waited: None,
+            in_progress: None,
+            finished: 0,
+            last_prediction: 0,
+        }
+    }
 }
 
 /// Everything the runtime remembers about one session.
@@ -31,7 +64,19 @@ pub struct Session {
     /// The instance this session belongs to. Destroying the instance destroys the session.
     pub instance: xr::Instance,
     pub system_id: xr::SystemId,
+    /// The API the application renders with, read from the binding it passed in.
+    pub graphics: Graphics,
     state: Mutex<State>,
+    /// Wakes `xrWaitFrame` when the frame it is waiting on has been begun.
+    frame_begun: Condvar,
+}
+
+/// The refresh rate the runtime drives, in nanoseconds.
+///
+/// A real runtime reads this from the panel. 90 Hz is a common headset rate, and the frame loop
+/// throttles the application to it.
+fn display_period() -> xr::Duration {
+    xr::Duration::from_nanos(11_111_111)
 }
 
 static SESSIONS: LazyLock<Registry<Session>> = LazyLock::new(Registry::new);
@@ -108,18 +153,22 @@ pub unsafe extern "system" fn create_session(
     }
 
     // `next` carries the graphics binding, which says which graphics API the application will
-    // render with. We do not read it yet: no graphics extension is enabled, so there is no
-    // binding we could accept.
+    // render with. Every image the runtime hands out afterwards is in that API's terms, so this
+    // is decided once, here, and kept on the session.
+    let graphics = graphics::detect(create_info.next);
 
     let handle = xr::Session::from_raw(SESSIONS.insert(Session {
         instance,
         system_id: create_info.system_id,
+        graphics,
         state: Mutex::new(State {
             state: xr::SessionState::IDLE,
             running: false,
             exit_requested: false,
             primary_view_configuration_type: None,
+            frame: Frame::new(),
         }),
+        frame_begun: Condvar::new(),
     }));
     unsafe { *session = handle };
 
@@ -140,6 +189,8 @@ pub unsafe extern "system" fn destroy_session(session: xr::Session) -> xr::Resul
     let Some(destroyed) = SESSIONS.remove(session.into_raw()) else {
         return xr::Result::ERROR_HANDLE_INVALID;
     };
+    // The images go with the session that owns them, and so do their textures.
+    swapchain::destroy_all(session);
     log::debug!("xrDestroySession: {destroyed:?}");
     xr::Result::SUCCESS
 }
@@ -187,10 +238,13 @@ pub unsafe extern "system" fn begin_session(
         }
         state.running = true;
         state.primary_view_configuration_type = Some(begin_info.primary_view_configuration_type);
+        // Beginning a session resets the frame functions as well: an application that was in the
+        // middle of a frame when it ended the last session starts the new one from the top.
+        state.frame = Frame::new();
     }
 
     // A real runtime walks these as the application's frames arrive, and only once the user is
-    // looking at them. We have no frame loop yet, so the session is focused as soon as it begins.
+    // looking at them. There is no user here, so the session is focused as soon as it begins.
     transition(session, xr::SessionState::SYNCHRONIZED);
     transition(session, xr::SessionState::VISIBLE);
     transition(session, xr::SessionState::FOCUSED);
@@ -236,6 +290,9 @@ pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
         // still leaves the application without a running session.
         state.running = false;
         state.primary_view_configuration_type = None;
+        state.frame = Frame::new();
+        // A thread blocked in `xrWaitFrame` has to find out that the session is no longer running.
+        session_obj.frame_begun.notify_all();
         if state.state != xr::SessionState::STOPPING {
             return xr::Result::ERROR_SESSION_NOT_STOPPING;
         }
@@ -250,5 +307,189 @@ pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
     }
 
     log::info!("xrEndSession: {session:?} is no longer running");
+    xr::Result::SUCCESS
+}
+
+pub unsafe extern "system" fn wait_frame(
+    session: xr::Session,
+    wait_info: *const xr::FrameWaitInfo,
+    frame_state: *mut xr::FrameState,
+) -> xr::Result {
+    if frame_state.is_null() {
+        return xr::Result::ERROR_VALIDATION_FAILURE;
+    }
+    // `frameState` is an output parameter, so all of it is written, not just the fields we have
+    // an opinion about. An application that reads it after an error sees zeros.
+    let frame_state_out = unsafe { &mut *frame_state };
+    *frame_state_out = xr::FrameState {
+        ty: xr::FrameState::TYPE,
+        next: std::ptr::null_mut(),
+        predicted_display_time: xr::Time::from_nanos(0),
+        predicted_display_period: display_period(),
+        should_render: xr::FALSE,
+    };
+
+    if !wait_info.is_null() {
+        let wait_info = unsafe { &*wait_info };
+        if wait_info.ty != xr::FrameWaitInfo::TYPE {
+            log::error!("xrWaitFrame: unexpected type in XrFrameWaitInfo");
+            return xr::Result::ERROR_VALIDATION_FAILURE;
+        }
+    }
+
+    let Some(session_obj) = get(session) else {
+        return xr::Result::ERROR_HANDLE_INVALID;
+    };
+
+    let mut state = session_obj.state.lock().unwrap();
+    if !state.running {
+        return xr::Result::ERROR_SESSION_NOT_RUNNING;
+    }
+
+    // One `xrBeginFrame` belongs to each `xrWaitFrame`, so this call waits until the frame it
+    // handed out last time has been begun.
+    if state.frame.waited.is_some() {
+        log::warn!("xrWaitFrame: blocking until the last display time is begun");
+    }
+    while state.frame.waited.is_some() {
+        state = session_obj.frame_begun.wait(state).unwrap();
+        if !state.running {
+            return xr::Result::ERROR_SESSION_NOT_RUNNING;
+        }
+    }
+
+    // Throttling happens here and nowhere else: the application starts the next frame when the
+    // next display interval begins. Rounding up to a multiple of the period puts the start times
+    // on the display's grid instead of on the application's.
+    let period = display_period().as_nanos();
+    let now = time::now().as_nanos();
+    let predicted = (now.div_euclid(period) * period + period).max(state.frame.last_prediction + 1);
+
+    let sleep = predicted - now;
+    // Not while holding the lock, no matter how short the sleep is: the guard is shared with the
+    // functions the application calls from its render thread.
+    drop(state);
+    if sleep > 0 {
+        std::thread::sleep(std::time::Duration::from_nanos(sleep as u64));
+    }
+
+    let mut state = session_obj.state.lock().unwrap();
+    if !state.running {
+        return xr::Result::ERROR_SESSION_NOT_RUNNING;
+    }
+
+    let predicted = xr::Time::from_nanos(predicted);
+    state.frame.waited = Some(predicted);
+    state.frame.last_prediction = predicted.as_nanos();
+
+    frame_state_out.predicted_display_time = predicted;
+    // There is no other application and no modal dialog in front of this session, so the
+    // application always renders. A runtime with more than one session would not be this simple.
+    frame_state_out.should_render = xr::TRUE;
+
+    log::debug!("xrWaitFrame: display time {}", predicted.as_nanos());
+    xr::Result::SUCCESS
+}
+
+pub unsafe extern "system" fn begin_frame(
+    session: xr::Session,
+    begin_info: *const xr::FrameBeginInfo,
+) -> xr::Result {
+    if !begin_info.is_null() {
+        let begin_info = unsafe { &*begin_info };
+        if begin_info.ty != xr::FrameBeginInfo::TYPE {
+            log::error!("xrBeginFrame: unexpected type in XrFrameBeginInfo");
+            return xr::Result::ERROR_VALIDATION_FAILURE;
+        }
+    }
+
+    let Some(session_obj) = get(session) else {
+        return xr::Result::ERROR_HANDLE_INVALID;
+    };
+
+    let mut state = session_obj.state.lock().unwrap();
+    if !state.running {
+        return xr::Result::ERROR_SESSION_NOT_RUNNING;
+    }
+
+    let Some(display_time) = state.frame.waited.take() else {
+        // Beginning twice without ending in between throws the frame that was in progress away.
+        // That is a success code, because the application has nothing to fix and should carry on.
+        return if state.frame.in_progress.is_some() {
+            log::warn!("xrBeginFrame: discarded the frame that was in progress");
+            xr::Result::FRAME_DISCARDED
+        } else {
+            xr::Result::ERROR_CALL_ORDER_INVALID
+        };
+    };
+
+    state.frame.in_progress = Some(display_time);
+    // The frame this display time belongs to is being drawn, so `xrWaitFrame` may hand out the
+    // next one.
+    session_obj.frame_begun.notify_all();
+    xr::Result::SUCCESS
+}
+
+pub unsafe extern "system" fn end_frame(
+    session: xr::Session,
+    end_info: *const xr::FrameEndInfo,
+) -> xr::Result {
+    if end_info.is_null() {
+        return xr::Result::ERROR_VALIDATION_FAILURE;
+    }
+    let Some(session_obj) = get(session) else {
+        return xr::Result::ERROR_HANDLE_INVALID;
+    };
+
+    let end_info = unsafe { &*end_info };
+    if end_info.ty != xr::FrameEndInfo::TYPE {
+        log::error!("xrEndFrame: unexpected type in XrFrameEndInfo");
+        return xr::Result::ERROR_VALIDATION_FAILURE;
+    }
+
+    let mut state = session_obj.state.lock().unwrap();
+    if !state.running {
+        return xr::Result::ERROR_SESSION_NOT_RUNNING;
+    }
+    // Every end needs a begin before it, and taking the display time is what marks the frame as
+    // finished.
+    let Some(display_time) = state.frame.in_progress.take() else {
+        // The application ended a frame it never began, so the display time it is still holding
+        // goes with it. Keeping it would make the next `xrWaitFrame` wait for a begin that is
+        // never coming.
+        state.frame.waited = None;
+        return xr::Result::ERROR_CALL_ORDER_INVALID;
+    };
+
+    // The panel shows the world. There is no camera to blend a picture of the room with.
+    if end_info.environment_blend_mode != xr::EnvironmentBlendMode::OPAQUE {
+        log::error!(
+            "xrEndFrame: blend mode {:?} is not supported",
+            end_info.environment_blend_mode
+        );
+        return xr::Result::ERROR_ENVIRONMENT_BLEND_MODE_UNSUPPORTED;
+    }
+    // No layer type is implemented yet, so a frame can only be empty. An empty frame clears the
+    // display, and there is nothing here yet that could clear it, so the frame is dropped.
+    if end_info.layer_count != 0 {
+        log::error!("xrEndFrame: composition layers are not implemented yet");
+        return xr::Result::ERROR_LAYER_INVALID;
+    }
+
+    let index = state.frame.finished;
+    state.frame.finished += 1;
+    drop(state);
+
+    // A finished frame does not name its images yet, because it carries no layers. Until it does,
+    // the runtime reads back whatever the application released, and the output writes it out.
+    let images = swapchain::take_frame_images(session);
+    graphics::present(index, &images);
+
+    log::debug!(
+        "xrEndFrame: display time {}, {} layers, {} images",
+        display_time.as_nanos(),
+        end_info.layer_count,
+        images.len()
+    );
     xr::Result::SUCCESS
 }

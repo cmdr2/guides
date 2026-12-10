@@ -11,7 +11,7 @@ use xr::Handle;
 
 use crate::instance;
 use crate::utils;
-use crate::{events, session, system};
+use crate::{events, graphics, session, swapchain, system};
 
 /// Turns a function pointer into the untyped pointer the API hands out.
 ///
@@ -61,6 +61,17 @@ fn instance_function(name: &str) -> Option<xr::pfn::VoidFunction> {
         "xrBeginSession" => session::begin_session,
         "xrEndSession" => session::end_session,
         "xrRequestExitSession" => session::request_exit_session,
+        "xrGetOpenGLGraphicsRequirementsKHR" => graphics::get_open_gl_graphics_requirements,
+        "xrEnumerateSwapchainFormats" => swapchain::enumerate_swapchain_formats,
+        "xrCreateSwapchain" => swapchain::create_swapchain,
+        "xrDestroySwapchain" => swapchain::destroy_swapchain,
+        "xrEnumerateSwapchainImages" => swapchain::enumerate_swapchain_images,
+        "xrAcquireSwapchainImage" => swapchain::acquire_swapchain_image,
+        "xrWaitSwapchainImage" => swapchain::wait_swapchain_image,
+        "xrReleaseSwapchainImage" => swapchain::release_swapchain_image,
+        "xrWaitFrame" => session::wait_frame,
+        "xrBeginFrame" => session::begin_frame,
+        "xrEndFrame" => session::end_frame,
         "xrResultToString" => result_to_string,
         "xrStructureTypeToString" => structure_type_to_string,
     )

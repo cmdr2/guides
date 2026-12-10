@@ -26,8 +26,10 @@ The loader itself is not written here, and neither is an application. Applicatio
 5. [The system and the event queue](05-system.md) - form factors, `XrSystemId`, the clock behind `XrTime`, and the queue behind `xrPollEvent`.
 6. [The session](06-session.md) - creating a session against a system, the session state machine, and the events it reports.
 7. [View configurations](07-view-configurations.md) - what a system can render, how many views each configuration has, and what size they should be.
+8. [The frame loop](08-frame-loop.md) - the three functions an application calls every frame, the throttle behind them, and the order they have to happen in.
+9. [Graphics and swapchains](09-graphics-and-swapchains.md) - the OpenGL extension, the images the runtime hands out for an application to draw into, and the first frames it draws.
 
-Next are swapchains and the frame loop, spaces, paths, input, and the Vulkan binding, in that order.
+Next are spaces and projection layers, paths, input, and a compositor that puts the frames in front of the user.
 
 ## Following along
 
@@ -51,5 +53,5 @@ On macOS, use `demo-runtime.macos.json` and the Linux command.
 ## What you need
 
 - Rust 1.85 or newer, for edition 2024.
-- Python 3 and [`pip install openxr`](https://pypi.org/project/openxr/), which installs [pyopenxr](https://github.com/cmbruns/pyopenxr) together with the Khronos OpenXR loader. That is the application side used for testing, so no headset and no C++ toolchain are needed.
-- Windows, Linux or macOS. The runtime code is platform neutral; only the manifest paths differ, and `XR_RUNTIME_JSON` works the same on all three.
+- Python 3 and [`pip install openxr`](https://pypi.org/project/openxr/), which installs [pyopenxr](https://github.com/cmbruns/pyopenxr) together with the Khronos OpenXR loader. That is the application side used for testing, so no headset and no C++ toolchain are needed. From [chapter 9](09-graphics-and-swapchains.md) on, the test application also needs `pip install glfw PyOpenGL` for its OpenGL context and its drawing.
+- Windows, Linux or macOS. The runtime code is platform neutral; only the manifest paths differ, and `XR_RUNTIME_JSON` works the same on all three. On Linux the runtime links against `libGL`, so the GL development package has to be installed to build it.

@@ -48,6 +48,33 @@ impl<T> Registry<T> {
     pub fn remove_if(&self, mut matches: impl FnMut(&T) -> bool) {
         self.objects.lock().unwrap().retain(|_, object| !matches(object));
     }
+
+    /// Removes every object that matches and hands it back, for cleanup that needs the object
+    /// itself, such as freeing the textures a swapchain holds.
+    pub fn remove_all(&self, mut matches: impl FnMut(&T) -> bool) -> Vec<Arc<T>> {
+        let mut objects = self.objects.lock().unwrap();
+        let handles: Vec<u64> = objects
+            .iter()
+            .filter(|(_, object)| matches(object))
+            .map(|(handle, _)| *handle)
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|handle| objects.remove(&handle))
+            .collect()
+    }
+
+    /// Every object that matches, copied out of the registry, for the calls that work on a whole
+    /// collection. The lock is not held while the caller uses them.
+    pub fn select(&self, mut matches: impl FnMut(&T) -> bool) -> Vec<Arc<T>> {
+        self.objects
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|object| matches(object))
+            .cloned()
+            .collect()
+    }
 }
 
 /// Reads a null-terminated string from a fixed-size array.

@@ -13,8 +13,8 @@ use crate::system::System;
 use crate::utils::{self, Registry};
 use crate::{RUNTIME_NAME, RUNTIME_VERSION, SUPPORTED_API_VERSION, events, session, system};
 
-/// The extensions this runtime can enable. Empty until the graphics chapters add some.
-const SUPPORTED_EXTENSIONS: &[&str] = &[];
+/// The extensions this runtime can enable.
+const SUPPORTED_EXTENSIONS: &[&str] = &["XR_KHR_opengl_enable"];
 
 /// Everything the runtime remembers about one instance.
 ///
