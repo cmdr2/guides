@@ -137,6 +137,6 @@ const START_OFFSET: i64 = 1_000_000_000;
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// The current time, in nanoseconds since the runtime's epoch.
-pub fn now() -> xr::Time {
+pub fn time_now() -> xr::Time {
     xr::Time::from_nanos(START_OFFSET + EPOCH.elapsed().as_nanos() as i64)
 }

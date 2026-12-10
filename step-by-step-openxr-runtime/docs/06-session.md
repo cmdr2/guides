@@ -118,7 +118,7 @@ fn transition(session: xr::Session, state: xr::SessionState) {
         Event::SessionStateChanged {
             session,
             state,
-            time: utils::now(),
+            time: utils::time_now(),
         },
     );
     log::debug!("session {session:?} is now {state:?}");

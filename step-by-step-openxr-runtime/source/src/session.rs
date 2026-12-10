@@ -111,7 +111,7 @@ fn transition(session: xr::Session, state: xr::SessionState) {
         Event::SessionStateChanged {
             session,
             state,
-            time: utils::now(),
+            time: utils::time_now(),
         },
     );
     log::debug!("session {session:?} is now {state:?}");
@@ -361,7 +361,7 @@ pub unsafe extern "system" fn wait_frame(
     // next display interval begins. Rounding up to a multiple of the period puts the start times
     // on the display's grid instead of on the application's.
     let period = display_period().as_nanos();
-    let now = utils::now().as_nanos();
+    let now = utils::time_now().as_nanos();
     let predicted = (now.div_euclid(period) * period + period).max(state.frame.last_prediction + 1);
 
     let sleep = predicted - now;
