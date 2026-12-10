@@ -82,13 +82,14 @@ The loader finds a manifest in the Windows registry, in the XDG config directori
 Create `src/lib.rs`:
 
 ```rust
-mod dispatch;
 mod instance;
 
+use std::ffi::c_char;
 use std::mem::size_of;
 use std::sync::Once;
 
 use openxr_sys as xr;
+use xr::Handle;
 
 /// The version we report for now. Our target is OpenXR 1.1, but we only claim
 /// a version once its features exist. Patch versions do not matter for negotiation.
@@ -133,7 +134,7 @@ pub unsafe extern "system" fn xrNegotiateLoaderRuntimeInterface(
 
     runtime_request.runtime_interface_version = interface_version;
     runtime_request.runtime_api_version = SUPPORTED_API_VERSION;
-    runtime_request.get_instance_proc_addr = Some(dispatch::get_instance_proc_addr);
+    runtime_request.get_instance_proc_addr = Some(get_instance_proc_addr);
 
     log::info!("negotiated with the loader, OpenXR {SUPPORTED_API_VERSION}");
     xr::Result::SUCCESS
@@ -186,16 +187,9 @@ fn init_logging() {
 
 ## The dispatch table
 
-`src/dispatch.rs` holds `xrGetInstanceProcAddr` and the names it knows:
+`xrGetInstanceProcAddr` and the table of names behind it go at the bottom of the same `src/lib.rs`. There is nothing to split out: the table calls into every other module by name, and `mod` declarations at the top of the file already put those names in scope.
 
 ```rust
-use std::ffi::c_char;
-
-use openxr_sys as xr;
-use xr::Handle;
-
-use crate::instance;
-
 /// Turns a function pointer into the untyped pointer the API hands out.
 unsafe fn untyped(pointer: *const ()) -> xr::pfn::VoidFunction {
     unsafe { std::mem::transmute(pointer) }

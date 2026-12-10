@@ -103,21 +103,18 @@ Events report when something happened, so the runtime needs a clock before it ca
 
 `XrTime` is nanoseconds, signed, and monotonic. The specification leaves the epoch to the runtime, but it fixes two things about the values. Every time the runtime reports comes from the same clock, and zero or a negative time is not a valid `XrTime`. It also asks for an epoch far enough in the past that an application looking back for an earlier pose does not run out of history. We set "zero" as one second before the runtime first asks for the time.
 
-Create `src/time.rs`:
+The clock is small, so it lives with the rest of the helpers in `src/utils.rs`. The imports at the top of that file gain three names: `LazyLock` next to `Mutex`, `Instant` from the standard library, and `openxr-sys`, because the clock returns an `xr::Time`:
 
 ```rust
-//! The clock behind `XrTime`.
-//!
-//! `XrTime` counts nanoseconds and never goes backwards. The point it counts from is ours to
-//! choose, as long as every time the runtime hands out comes from the same clock. Zero and
-//! negative times are not valid, and applications look a little way into the past for poses, so
-//! the clock starts one second in rather than at zero.
-
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use openxr_sys as xr;
+```
 
+Then add the clock at the bottom of the file, below the string helpers:
+
+```rust
 /// One second, in the nanoseconds `XrTime` counts.
 ///
 /// This is the first value the clock reports, which leaves a second of history for anything that
@@ -290,29 +287,29 @@ The queue is per instance because `xrPollEvent` takes an instance, and one insta
 
 ## Dispatch
 
-Add these to the `instance_function` table in `src/dispatch.rs`:
+Add these to the `instance_function` table in `src/lib.rs`:
 
 ```rust
         "xrGetSystem" => system::get_system,
         "xrPollEvent" => events::poll_event,
 ```
 
-with the imports extended to `use crate::{events, system};`.
+No import lines change. Both modules are declared at the top of the file, so `events` and `system` are already in scope where the table lives.
 
 Both functions need a live instance, and `xrGetInstanceProcAddr` already rejects a null or foreign handle before it reaches the table, so neither has to re-check anything at lookup time. They still check inside, because an application can call a function pointer it kept from before the instance was destroyed.
 
 ## Build and test
 
-Add the three modules to `src/lib.rs`:
+Add the two modules to `src/lib.rs`:
 
 ```rust
-mod dispatch;
 mod events;
 mod instance;
 mod system;
-mod time;
 mod utils;
 ```
+
+There is no module for the clock. It lives in `src/utils.rs`, which is already in the list.
 
 Then:
 
@@ -320,7 +317,7 @@ Then:
 cargo build
 ```
 
-The build succeeds with a warning for each thing that has no caller yet: the `START_OFFSET` constant, the `EPOCH` static and `time::now`, `events::push_event`, and the `SessionStateChanged` variant itself, which nothing constructs. That is expected. The next chapter is what sends the first event and stamps it with the clock.
+The build succeeds with a warning for each thing that has no caller yet: the `START_OFFSET` constant, the `EPOCH` static and `utils::now`, `events::push_event`, and the `SessionStateChanged` variant itself, which nothing constructs. That is expected. The next chapter is what sends the first event and stamps it with the clock.
 
 Replace `test.py` with this:
 

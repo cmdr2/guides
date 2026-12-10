@@ -2,11 +2,11 @@
 
 In the previous step, the loader found our library, negotiated with it, and got a fake instance handle back. Before the instance becomes a real object, this step adds the three pieces of shared code that every chapter after it leans on: a registry that maps handles to objects, helpers for the fixed-size string arrays OpenXR passes around, and the name lookups behind `xrResultToString` and `xrStructureTypeToString`.
 
-Most of it goes into a new file, `src/utils.rs`. The two string functions are entry points, so they join `xrGetInstanceProcAddr` in `src/dispatch.rs`. Nothing here is reachable from an application yet, so this step ends with a build alone. The next chapter puts all of it to work.
+Most of it goes into a new file, `src/utils.rs`. The two string functions are entry points, so they join `xrGetInstanceProcAddr` in `src/lib.rs`. Nothing here is reachable from an application yet, so this step ends with a build alone. The next chapter puts all of it to work.
 
 ## The shared file
 
-Add the module to `src/lib.rs`, next to `dispatch` and `instance`:
+Add the module to `src/lib.rs`, next to `instance`:
 
 ```rust
 mod utils;
@@ -135,13 +135,9 @@ pub fn write_string(buffer: &mut [c_char], text: &str) {
 
 ## The two string functions
 
-Applications put result codes and structure types into log messages, and the specification gives them two functions instead of letting them invent their own names: `xrResultToString` and `xrStructureTypeToString`. They are ordinary entry points, so they go at the end of `src/dispatch.rs`.
+Applications put result codes and structure types into log messages, and the specification gives them two functions instead of letting them invent their own names: `xrResultToString` and `xrStructureTypeToString`. They are ordinary entry points, so they go at the end of `src/lib.rs`, below the dispatch table.
 
-First give `src/dispatch.rs` access to the string helper, next to its other imports:
-
-```rust
-use crate::utils;
-```
+They call the string helper in `src/utils.rs`, which needs no import line of its own: `mod utils;` at the top of the file already put the name in scope.
 
 Then the two functions:
 
@@ -206,7 +202,7 @@ The buffer arrives as a raw pointer, and the specification says it has room for 
 
 Both functions take an instance handle as well. There is no instance registry yet, so the handle goes unread for now, which is what the leading underscore says. Step 4 is where it gets checked.
 
-Nothing calls these yet, either. `xrGetInstanceProcAddr` in this crate has no table for instance functions, so it will never hand them out, and no application can reach them before step 4 adds a table and puts the two names in it.
+Nothing calls them yet, either. `xrGetInstanceProcAddr` in this crate has no table for instance functions, so it will never hand them out, and no application can reach them before step 4 adds a table and puts the two names in it.
 
 ## Build
 

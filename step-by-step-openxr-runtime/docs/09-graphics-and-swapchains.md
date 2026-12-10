@@ -151,8 +151,7 @@ use crate::graphics::{self, Graphics};
 use crate::instance;
 use crate::swapchain;
 use crate::system;
-use crate::time;
-use crate::utils::Registry;
+use crate::utils::{self, Registry};
 ```
 
 ## The OpenGL calls
@@ -955,7 +954,7 @@ Two knobs, both from the environment:
 
 ## Dispatch
 
-Eight names in `instance_function`, next to `xrRequestExitSession`:
+Eight names in `instance_function`, next to `xrRequestExitSession`, in `src/lib.rs`:
 
 ```rust
         "xrGetOpenGLGraphicsRequirementsKHR" => graphics::get_open_gl_graphics_requirements,
@@ -971,14 +970,12 @@ Eight names in `instance_function`, next to `xrRequestExitSession`:
 and the two new modules in `src/lib.rs`, which keeps the list alphabetical:
 
 ```rust
-mod dispatch;
 mod events;
 mod graphics;
 mod instance;
 mod session;
 mod swapchain;
 mod system;
-mod time;
 mod utils;
 ```
 

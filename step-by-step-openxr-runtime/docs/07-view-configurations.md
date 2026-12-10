@@ -303,7 +303,7 @@ The field-by-field copy is why we keep our own `View` type. `XrViewConfiguration
 
 ## Dispatch
 
-Three names in `instance_function`, next to `xrGetSystem`:
+Three names in `instance_function`, next to `xrGetSystem`, in `src/lib.rs`:
 
 ```rust
         "xrEnumerateViewConfigurations" => system::enumerate_view_configurations,

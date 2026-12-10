@@ -33,8 +33,7 @@ use xr::Handle;
 use crate::events::{self, Event};
 use crate::instance;
 use crate::system;
-use crate::time;
-use crate::utils::Registry;
+use crate::utils::{self, Registry};
 
 /// The parts of a session that change while the application runs.
 #[derive(Debug)]
@@ -119,7 +118,7 @@ fn transition(session: xr::Session, state: xr::SessionState) {
         Event::SessionStateChanged {
             session,
             state,
-            time: time::now(),
+            time: utils::now(),
         },
     );
     log::debug!("session {session:?} is now {state:?}");
@@ -395,7 +394,7 @@ The runtime never ends a session by itself. It asks by moving the session to `ST
 
 ## Dispatch
 
-The five names join `instance_function` in `src/dispatch.rs`:
+The five names join `instance_function` in `src/lib.rs`:
 
 ```rust
         "xrCreateSession" => session::create_session,

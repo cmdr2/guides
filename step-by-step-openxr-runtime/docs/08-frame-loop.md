@@ -62,8 +62,7 @@ use xr::Handle;
 use crate::events::{self, Event};
 use crate::instance;
 use crate::system;
-use crate::time;
-use crate::utils::Registry;
+use crate::utils::{self, Registry};
 ```
 
 ```rust
@@ -211,7 +210,7 @@ pub unsafe extern "system" fn wait_frame(
     // next display interval begins. Rounding up to a multiple of the period puts the start times
     // on the display's grid instead of on the application's.
     let period = display_period().as_nanos();
-    let now = time::now().as_nanos();
+    let now = utils::now().as_nanos();
     let predicted = (now.div_euclid(period) * period + period).max(state.frame.last_prediction + 1);
 
     let sleep = predicted - now;
@@ -372,7 +371,7 @@ The environment blend mode is the only field of `XrFrameEndInfo` besides the lay
 
 ## Dispatch
 
-Three names in `instance_function`, next to `xrRequestExitSession`:
+Three names in `instance_function`, next to `xrRequestExitSession`, in `src/lib.rs`:
 
 ```rust
         "xrWaitFrame" => session::wait_frame,

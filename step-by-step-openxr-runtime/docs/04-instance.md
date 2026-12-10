@@ -272,7 +272,7 @@ The count is written in both passes, which is what the [two-call idiom](https://
 
 ## Checking the handle in the string functions
 
-In step 3 we wrote `xrResultToString` and `xrStructureTypeToString` in `src/dispatch.rs`, with the instance handle left unread because there was no registry to check it against. Now there is. In both functions, rename `_instance` to `instance` and add the check below the null buffer test:
+In step 3 we wrote `xrResultToString` and `xrStructureTypeToString` in `src/lib.rs`, with the instance handle left unread because there was no registry to check it against. Now there is. In both functions, rename `_instance` to `instance` and add the check below the null buffer test:
 
 ```rust
     if buffer.is_null() {
@@ -285,7 +285,7 @@ In step 3 we wrote `xrResultToString` and `xrStructureTypeToString` in `src/disp
 
 ## Filling in the dispatch table
 
-The two pre-instance functions stay as they are. The rest goes into a second table in `src/dispatch.rs`, next to `pre_instance_function`:
+The two pre-instance functions stay as they are. The rest goes into a second table in `src/lib.rs`, next to `pre_instance_function`:
 
 ```rust
 /// Everything else needs a live instance. Functions are added here as chapters implement them.
@@ -319,7 +319,7 @@ and the tail of `get_instance_proc_addr` becomes:
 
 The order matters. Names that work without an instance are answered first, so an application that calls `xrEnumerateInstanceExtensionProperties` with a valid instance still gets the pointer. Only then do we reject a null or foreign handle, and only then do we ask the instance table.
 
-The two string functions need no module prefix, because they live in `dispatch.rs` itself. `xrGetInstanceProcAddr` is in the table as well, which it was not in step 2. The loader never asks for it, because it already has the pointer from the negotiation, but an application that resolves its own functions calls it with a valid instance and expects an answer.
+The two string functions need no module prefix, because they live in `lib.rs` itself. `xrGetInstanceProcAddr` is in the table as well, which it was not in step 2. The loader never asks for it, because it already has the pointer from the negotiation, but an application that resolves its own functions calls it with a valid instance and expects an answer.
 
 ## Build and test
 

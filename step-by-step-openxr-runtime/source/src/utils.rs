@@ -1,9 +1,13 @@
-//! Helpers shared by the rest of the crate.
+//! Helpers shared by the rest of the crate: the handle registry, the string helpers and the
+//! clock behind `XrTime`.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Instant;
+
+use openxr_sys as xr;
 
 /// The next handle to hand out, shared by every registry in the process.
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
@@ -115,4 +119,24 @@ pub fn write_string(buffer: &mut [c_char], text: &str) {
         buffer[i] = *byte as c_char;
     }
     buffer[length] = 0;
+}
+
+// The clock behind `XrTime`.
+//
+// `XrTime` counts nanoseconds and never goes backwards. The point it counts from is ours to
+// choose, as long as every time the runtime hands out comes from the same clock. Zero and
+// negative times are not valid, and applications look a little way into the past for poses, so
+// the clock starts one second in rather than at zero.
+
+/// One second, in the nanoseconds `XrTime` counts.
+///
+/// This is the first value the clock reports, which leaves a second of history for anything that
+/// looks back in time.
+const START_OFFSET: i64 = 1_000_000_000;
+
+static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// The current time, in nanoseconds since the runtime's epoch.
+pub fn now() -> xr::Time {
+    xr::Time::from_nanos(START_OFFSET + EPOCH.elapsed().as_nanos() as i64)
 }
