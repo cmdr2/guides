@@ -319,13 +319,9 @@ cargo build
 
 The build succeeds with a warning for each thing that has no caller yet: the `START_OFFSET` constant, the `EPOCH` static and `utils::time_now`, `events::push_event`, and the `SessionStateChanged` variant itself, which nothing constructs. That is expected. The next chapter is what sends the first event and stamps it with the clock.
 
-Replace `test.py` with this:
+`test.py` no longer uses `ctypes`, so remove that import. Keep the instance creation and replace the instance properties and string conversions with the system and event checks. The destroy at the end stays:
 
 ```python
-import xr
-
-instance = xr.create_instance(xr.InstanceCreateInfo())
-
 system_id = xr.get_system(
     instance, xr.SystemGetInfo(form_factor=xr.FormFactor.HEAD_MOUNTED_DISPLAY)
 )

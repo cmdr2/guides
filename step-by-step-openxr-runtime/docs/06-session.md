@@ -39,10 +39,23 @@ use crate::utils::{self, Registry};
 #[derive(Debug)]
 struct State {
     state: xr::SessionState,
-    running: bool,
     exit_requested: bool,
     /// Chosen by the application in `xrBeginSession`, and cleared again by `xrEndSession`.
     primary_view_configuration_type: Option<xr::ViewConfigurationType>,
+}
+
+impl State {
+    /// A session runs from `xrBeginSession` until `xrEndSession`.
+    fn running(&self) -> bool {
+        matches!(
+            self.state,
+            xr::SessionState::SYNCHRONIZED
+                | xr::SessionState::VISIBLE
+                | xr::SessionState::FOCUSED
+                | xr::SessionState::STOPPING
+                | xr::SessionState::LOSS_PENDING
+        )
+    }
 }
 
 /// Everything the runtime remembers about one session.
@@ -62,7 +75,9 @@ pub fn get(session: xr::Session) -> Option<Arc<Session>> {
 }
 ```
 
-The registry gives out an `Arc<Session>`, so the fields that change have to sit behind a `Mutex`. There are four of them and they always change together, so one lock covers all four. Everything else about a session is fixed at creation and stays readable without the lock.
+The registry gives out an `Arc<Session>`, so the fields that change have to sit behind a `Mutex`. There are three of them and they always change together, so one lock covers all three. Everything else about a session is fixed at creation and stays readable without the lock.
+
+Whether the session is running is not stored. `State::running` derives it from the state enum, which already tracks the same fact.
 
 `instance` is stored because a session needs two things from its parent: the event queue it reports into, and a way to be found again when the instance is destroyed. `system_id` is stored because `xrBeginSession` has to check the view configuration against the system, and later chapters create swapchains against the same system.
 
@@ -171,7 +186,6 @@ pub unsafe extern "system" fn create_session(
         system_id: create_info.system_id,
         state: Mutex::new(State {
             state: xr::SessionState::IDLE,
-            running: false,
             exit_requested: false,
             primary_view_configuration_type: None,
         }),
@@ -258,7 +272,7 @@ pub unsafe extern "system" fn begin_session(
 
     {
         let mut state = session_obj.state.lock().unwrap();
-        if state.running {
+        if state.running() {
             return xr::Result::ERROR_SESSION_RUNNING;
         }
         // The application may only begin once the runtime has said it is ready.
@@ -274,7 +288,6 @@ pub unsafe extern "system" fn begin_session(
             );
             return xr::Result::ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED;
         }
-        state.running = true;
         state.primary_view_configuration_type = Some(begin_info.primary_view_configuration_type);
     }
 
@@ -316,7 +329,7 @@ pub unsafe extern "system" fn request_exit_session(session: xr::Session) -> xr::
 
     {
         let mut state = session_obj.state.lock().unwrap();
-        if !state.running {
+        if !state.running() {
             return xr::Result::ERROR_SESSION_NOT_RUNNING;
         }
         state.exit_requested = true;
@@ -339,23 +352,25 @@ pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
         return xr::Result::ERROR_HANDLE_INVALID;
     };
 
-    let exit_requested = {
+    let (exit_requested, not_stopping) = {
         let mut state = session_obj.state.lock().unwrap();
-        if !state.running {
+        if !state.running() {
             return xr::Result::ERROR_SESSION_NOT_RUNNING;
         }
-        // Ending is only allowed once the runtime has asked for the session to stop. The session
-        // stops running either way, because the specification says an error from this function
-        // still leaves the application without a running session.
-        state.running = false;
         state.primary_view_configuration_type = None;
-        if state.state != xr::SessionState::STOPPING {
-            return xr::Result::ERROR_SESSION_NOT_STOPPING;
-        }
-        state.exit_requested
+        (
+            state.exit_requested,
+            state.state != xr::SessionState::STOPPING,
+        )
     };
 
+    // `xrEndSession` always leaves the session not running and moves it to IDLE, even when it
+    // fails because the session was not in STOPPING.
     transition(session, xr::SessionState::IDLE);
+    if not_stopping {
+        log::warn!("xrEndSession: the session was not STOPPING");
+        return xr::Result::ERROR_SESSION_NOT_STOPPING;
+    }
     if exit_requested {
         // The application asked to leave, and the runtime has nothing left for this session, so
         // it says so explicitly instead of sitting idle.
@@ -369,7 +384,7 @@ pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
 
 A session that is not running cannot be ending, so that check comes first. A running session that is not in `STOPPING` is an application error. The specification is strict here so that the runtime can hand hardware from one application to another without a race.
 
-`XR_ERROR_SESSION_NOT_STOPPING` has a subtlety: the session stops running even when the call fails. The specification is explicit that an error from `xrEndSession` still leaves the application without a running session, so `running` is cleared before the error is returned. An application that ignores the error cannot carry on calling the frame loop functions, and one that retries gets `XR_ERROR_SESSION_NOT_RUNNING` instead.
+`XR_ERROR_SESSION_NOT_STOPPING` has a subtlety: the session stops running even when the call fails. The specification says `xrEndSession` always leaves the session not running and moves it to `IDLE`, regardless of any error. So the runtime transitions to `IDLE` before it returns the error. An application that ignores the error cannot carry on calling the frame loop functions, and one that retries gets `XR_ERROR_SESSION_NOT_RUNNING` instead.
 
 ## The whole path
 
@@ -408,16 +423,9 @@ They're in `instance_function` even though none of them takes an instance, becau
 
 ## Build and test
 
-Replace `test.py`:
+`test.py` now creates a session and walks its state machine. Keep `import xr`, the instance, and the system lookup. Change the system print, remove the hand-held check and the event check, and add the session:
 
 ```python
-import xr
-
-instance = xr.create_instance(xr.InstanceCreateInfo())
-
-system_id = xr.get_system(
-    instance, xr.SystemGetInfo(form_factor=xr.FormFactor.HEAD_MOUNTED_DISPLAY)
-)
 print("system:", system_id.value)
 
 session = xr.create_session(instance, xr.SessionCreateInfo(system_id=system_id))

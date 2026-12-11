@@ -20,37 +20,35 @@ use crate::utils::{self, Registry};
 #[derive(Debug)]
 struct State {
     state: xr::SessionState,
-    running: bool,
     exit_requested: bool,
     /// Chosen by the application in `xrBeginSession`, and cleared again by `xrEndSession`.
     primary_view_configuration_type: Option<xr::ViewConfigurationType>,
-    frame: Frame,
-}
-
-/// The state of the frame functions.
-///
-/// `xrWaitFrame` tells the application when its next frame will be shown and whether to draw it.
-/// `xrBeginFrame` starts the frame. `xrEndFrame` submits the frame for composition. A new
-/// prediction can be handed out before the frame in progress ends, so the two stages are tracked
-/// separately.
-#[derive(Debug)]
-struct Frame {
     /// The predicted display time from the last `xrWaitFrame`.
     predicted_display_time: xr::Time,
     /// A prediction was handed out and `xrBeginFrame` has not claimed it yet.
     prediction_unclaimed: bool,
     /// True between `xrBeginFrame` and `xrEndFrame`.
-    in_progress: bool,
+    frame_in_progress: bool,
 }
 
-impl Frame {
-    /// The state a session is in when it starts running: nothing handed out, no frame in progress.
-    fn new() -> Self {
-        Self {
-            predicted_display_time: xr::Time::from_nanos(0),
-            prediction_unclaimed: false,
-            in_progress: false,
-        }
+impl State {
+    /// A session runs from `xrBeginSession` until `xrEndSession`.
+    fn running(&self) -> bool {
+        matches!(
+            self.state,
+            xr::SessionState::SYNCHRONIZED
+                | xr::SessionState::VISIBLE
+                | xr::SessionState::FOCUSED
+                | xr::SessionState::STOPPING
+                | xr::SessionState::LOSS_PENDING
+        )
+    }
+
+    /// Clears the frame functions when a session starts or stops.
+    fn reset_frame(&mut self) {
+        self.predicted_display_time = xr::Time::from_nanos(0);
+        self.prediction_unclaimed = false;
+        self.frame_in_progress = false;
     }
 }
 
@@ -63,7 +61,7 @@ pub struct Session {
     /// The API the application renders with, read from the binding it passed in.
     pub graphics: Graphics,
     state: Mutex<State>,
-    /// Wakes `xrWaitFrame` when the frame it is waiting on has been begun.
+    /// Wakes `xrWaitFrame` when the frame it waits for is begun, or when the session stops.
     frame_begun: Condvar,
 }
 
@@ -159,10 +157,11 @@ pub unsafe extern "system" fn create_session(
         graphics,
         state: Mutex::new(State {
             state: xr::SessionState::IDLE,
-            running: false,
             exit_requested: false,
             primary_view_configuration_type: None,
-            frame: Frame::new(),
+            predicted_display_time: xr::Time::from_nanos(0),
+            prediction_unclaimed: false,
+            frame_in_progress: false,
         }),
         frame_begun: Condvar::new(),
     }));
@@ -225,18 +224,17 @@ pub unsafe extern "system" fn begin_session(
 
     {
         let mut state = session_obj.state.lock().unwrap();
-        if state.running {
+        if state.running() {
             return xr::Result::ERROR_SESSION_RUNNING;
         }
         // The application may only begin once the runtime has said it is ready.
         if state.state != xr::SessionState::READY {
             return xr::Result::ERROR_SESSION_NOT_READY;
         }
-        state.running = true;
         state.primary_view_configuration_type = Some(begin_info.primary_view_configuration_type);
         // Beginning a session resets the frame functions as well: an application that was in the
         // middle of a frame when it ended the last session starts the new one from the top.
-        state.frame = Frame::new();
+        state.reset_frame();
     }
 
     // A real runtime walks these as the application's frames arrive, and only once the user is
@@ -259,7 +257,7 @@ pub unsafe extern "system" fn request_exit_session(session: xr::Session) -> xr::
 
     {
         let mut state = session_obj.state.lock().unwrap();
-        if !state.running {
+        if !state.running() {
             return xr::Result::ERROR_SESSION_NOT_RUNNING;
         }
         state.exit_requested = true;
@@ -278,26 +276,28 @@ pub unsafe extern "system" fn end_session(session: xr::Session) -> xr::Result {
         return xr::Result::ERROR_HANDLE_INVALID;
     };
 
-    let exit_requested = {
+    let (exit_requested, not_stopping) = {
         let mut state = session_obj.state.lock().unwrap();
-        if !state.running {
+        if !state.running() {
             return xr::Result::ERROR_SESSION_NOT_RUNNING;
         }
-        // Ending is only allowed once the runtime has asked for the session to stop. The session
-        // stops running either way, because the specification says an error from this function
-        // still leaves the application without a running session.
-        state.running = false;
         state.primary_view_configuration_type = None;
-        state.frame = Frame::new();
+        state.reset_frame();
         // A thread blocked in `xrWaitFrame` has to find out that the session is no longer running.
         session_obj.frame_begun.notify_all();
-        if state.state != xr::SessionState::STOPPING {
-            return xr::Result::ERROR_SESSION_NOT_STOPPING;
-        }
-        state.exit_requested
+        (
+            state.exit_requested,
+            state.state != xr::SessionState::STOPPING,
+        )
     };
 
+    // `xrEndSession` always leaves the session not running and moves it to IDLE, even when it
+    // fails because the session was not in STOPPING.
     transition(session, xr::SessionState::IDLE);
+    if not_stopping {
+        log::warn!("xrEndSession: the session was not STOPPING");
+        return xr::Result::ERROR_SESSION_NOT_STOPPING;
+    }
     if exit_requested {
         // The application asked to leave, and the runtime has nothing left for this session, so
         // it says so explicitly instead of sitting idle.
@@ -316,16 +316,6 @@ pub unsafe extern "system" fn wait_frame(
     if frame_state.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    // `frameState` is an output parameter, so all of it is written, not just the fields we have
-    // an opinion about. An application that reads it after an error sees zeros.
-    let frame_state_out = unsafe { &mut *frame_state };
-    *frame_state_out = xr::FrameState {
-        ty: xr::FrameState::TYPE,
-        next: std::ptr::null_mut(),
-        predicted_display_time: xr::Time::from_nanos(0),
-        predicted_display_period: display_period(),
-        should_render: xr::FALSE,
-    };
 
     if !wait_info.is_null() {
         let wait_info = unsafe { &*wait_info };
@@ -340,65 +330,62 @@ pub unsafe extern "system" fn wait_frame(
     };
 
     let mut state = session_obj.state.lock().unwrap();
-    if !state.running {
+    if !state.running() {
         return xr::Result::ERROR_SESSION_NOT_RUNNING;
     }
 
     // One `xrBeginFrame` belongs to each `xrWaitFrame`, so this call waits until the frame it
     // handed out last time has been begun. A stopping session is never going to begin it, so
     // the wait lets go and the application can see the STOPPING event.
-    if state.frame.prediction_unclaimed && state.state != xr::SessionState::STOPPING {
-        log::warn!("xrWaitFrame: blocking until the last display time is begun");
+    if state.prediction_unclaimed && state.state != xr::SessionState::STOPPING {
+        log::warn!("xrWaitFrame: blocking until the last frame is begun");
     }
-    while state.frame.prediction_unclaimed && state.state != xr::SessionState::STOPPING {
+    while state.prediction_unclaimed && state.state != xr::SessionState::STOPPING {
         state = session_obj.frame_begun.wait(state).unwrap();
-        if !state.running {
+        if !state.running() {
             return xr::Result::ERROR_SESSION_NOT_RUNNING;
         }
     }
 
-    // Throttling happens here and nowhere else. The display time is the next point on our fixed
-    // grid, which starts when the runtime does, not when the display's vsync does. The
-    // application is woken a third of a period before it, so it has time to render. That lead is
-    // a guess, not a measurement.
+    // pace the frames. current shortcuts:
+    // - using a naive 1/3rd-of-period algorithm
+    // - using the runtime's epoch as the start of the display periods, instead of the actual
+    //   vsync times from the hardware
     let period = display_period().as_nanos();
-    let lead = period / 3;
+    let app_render_time = period / 3; // assumption
     let now = utils::time_now().as_nanos();
-    let predicted_nanos = (state.frame.predicted_display_time.as_nanos() + period)
-        .max((now + lead).div_euclid(period) * period + period);
-    let wake = predicted_nanos - lead;
+    let predicted_nanos = (now + app_render_time).div_euclid(period) * period + period;
+    let predicted_nanos = predicted_nanos.max(state.predicted_display_time.as_nanos() + period);
+    let wake = predicted_nanos - app_render_time;
 
     let sleep = wake - now;
-    // Not while holding the lock, no matter how short the sleep is: the guard is shared with the
-    // functions the application calls from its render thread.
+    // release the lock before sleeping
     drop(state);
     if sleep > 0 {
         std::thread::sleep(std::time::Duration::from_nanos(sleep as u64));
     }
 
     let mut state = session_obj.state.lock().unwrap();
-    if !state.running {
+    if !state.running() {
         return xr::Result::ERROR_SESSION_NOT_RUNNING;
     }
 
-    let predicted = xr::Time::from_nanos(predicted_nanos);
-    state.frame.predicted_display_time = predicted;
-    state.frame.prediction_unclaimed = true;
+    state.predicted_display_time = xr::Time::from_nanos(predicted_nanos);
+    state.prediction_unclaimed = true;
 
-    *frame_state_out = xr::FrameState {
-        ty: xr::FrameState::TYPE,
-        next: std::ptr::null_mut(),
-        predicted_display_time: predicted,
-        predicted_display_period: display_period(),
-        // A stopping session is about to end, so there is nothing left to render for.
-        should_render: if state.state == xr::SessionState::STOPPING {
-            xr::FALSE
-        } else {
-            xr::TRUE
-        },
+    let frame_state = unsafe { &mut *frame_state };
+    frame_state.ty = xr::FrameState::TYPE;
+    frame_state.next = std::ptr::null_mut();
+    frame_state.predicted_display_time = state.predicted_display_time;
+    frame_state.predicted_display_period = xr::Duration::from_nanos(period);
+    // A stopping session is about to end, so there is nothing left to render for.
+    frame_state.should_render = if state.state == xr::SessionState::STOPPING {
+        xr::FALSE
+    } else {
+        xr::TRUE
     };
 
-    log::debug!("xrWaitFrame: display time {}", predicted.as_nanos());
+    log::debug!("xrWaitFrame: display time {}", predicted_nanos);
     xr::Result::SUCCESS
 }
 
@@ -419,27 +406,25 @@ pub unsafe extern "system" fn begin_frame(
     };
 
     let mut state = session_obj.state.lock().unwrap();
-    if !state.running {
+    if !state.running() {
         return xr::Result::ERROR_SESSION_NOT_RUNNING;
     }
 
-    // A begin while a frame is already in progress discards that frame. If the application
-    // waited for a new prediction, this begin refers to it; otherwise the frame in progress is
-    // left alone so the application can still end it.
-    if state.frame.in_progress {
+    if state.frame_in_progress && state.prediction_unclaimed {
+        // wait;begin;wait;begin
         log::warn!("xrBeginFrame: discarded the frame that was in progress");
-        state.frame.prediction_unclaimed = false;
+        state.prediction_unclaimed = false;
         session_obj.frame_begun.notify_all();
         return xr::Result::FRAME_DISCARDED;
     }
 
-    // Without a frame in progress, begin needs a prediction that no other begin has claimed.
-    if !state.frame.prediction_unclaimed {
+    if state.frame_in_progress || !state.prediction_unclaimed {
+        // wait;begin;begin; OR begin; (without a wait)
         return xr::Result::ERROR_CALL_ORDER_INVALID;
     }
 
-    state.frame.prediction_unclaimed = false;
-    state.frame.in_progress = true;
+    state.prediction_unclaimed = false;
+    state.frame_in_progress = true;
     // The frame for this prediction is being drawn, so `xrWaitFrame` may hand out the next one.
     session_obj.frame_begun.notify_all();
     xr::Result::SUCCESS
@@ -463,19 +448,15 @@ pub unsafe extern "system" fn end_frame(
     }
 
     let mut state = session_obj.state.lock().unwrap();
-    if !state.running {
+    if !state.running() {
         return xr::Result::ERROR_SESSION_NOT_RUNNING;
     }
     // Every end needs a begin before it, and clearing the flag is what marks the frame as
     // finished.
-    if !state.frame.in_progress {
-        // The application ended a frame it never began, so the prediction it is still holding
-        // goes with it. Keeping it would make the next `xrWaitFrame` wait for a begin that is
-        // never coming.
-        state.frame.prediction_unclaimed = false;
+    if !state.frame_in_progress {
         return xr::Result::ERROR_CALL_ORDER_INVALID;
     }
-    state.frame.in_progress = false;
+    state.frame_in_progress = false;
 
     // The panel shows the world. There is no camera to blend a picture of the room with.
     if end_info.environment_blend_mode != xr::EnvironmentBlendMode::OPAQUE {
