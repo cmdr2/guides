@@ -468,11 +468,8 @@ Every display time is exactly 11,111,111 nanoseconds after the one before it. No
 
 ## Rules that will matter later
 
-- **The throttle is a lower bound, not a schedule.** `xrWaitFrame` wakes the application a third of a period before the display time, and later if the application is slow. A runtime that throttles by sleeping a fixed period drifts away from the display, and every pose it reports with drifts with it.
+- **The throttle is a lower bound, not a schedule.** `xrWaitFrame` wakes the application a third of a period before the display time, and later if the application is slow.
 - **One display time per frame.** The application renders against the time `xrWaitFrame` returned, and `xrEndFrame` names the same time back. `xrLocateViews` and `xrLocateSpace` take it, so the pose and the picture agree.
-- **The layer count is checked here.** From the swapchain chapter on, `layerCount` is no longer zero, and this function has to check every layer: the type, the swapchain's released image, and the rect inside it. All three errors come out of this one function.
-- **A frame does not wait for the GPU.** `xrEndFrame` is allowed to return before the picture is on the display, and `xrWaitFrame` is what keeps the application in step with it. A runtime that blocks in `xrEndFrame` adds latency without improving pacing.
-- **`xrWaitFrame` may run on another thread.** The specification allows the wait to be called from a different thread than the begin and the end, which is why the display time is passed through the session rather than kept in a thread-local anywhere.
 - **The session state limits the loop.** `xrWaitFrame` lets go and reports `shouldRender = XR_FALSE` when the session is `STOPPING`. `xrBeginFrame` and `xrEndFrame` still only check `running`; a real runtime also refuses frames in `STOPPING` and `LOSS_PENDING`, and that check belongs with the state machine it reads.
 
 ## What is still missing
