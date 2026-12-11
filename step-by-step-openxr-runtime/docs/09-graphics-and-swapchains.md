@@ -4,7 +4,7 @@ Every chapter so far has been plumbing. There is an instance, a system, a sessio
 
 An application cannot render until it has two things: a graphics binding to say which API it draws with, and a swapchain to hand it textures of the right size. This chapter adds both, and uses OpenGL as the graphics API. The runtime creates the textures, the application renders into them, and the runtime reads them back when the frame is submitted. The runtime doesn't have a physical device to render to yet, so it just saves the rendered textures as PNG files.
 
-OpenGL may seem like an odd choice, since it isn't the preferred choice nowadays, and macOS deprecated it years ago. But it is also the only API that works on Windows, Linux, macOS and Android with the same code, and is simple and can hand the runtime a drawable texture in three lines of code. That is more than enough to get started. We'll add more graphics APIs in later chapters.
+OpenGL may seem like an odd choice, since it isn't the preferred choice nowadays, and macOS deprecated it years ago. But it is also the only API that works on Windows, Linux, and macOS with the same code, and is simple and can hand the runtime a drawable texture in three lines of code. That is more than enough to get started. We'll add more graphics APIs in later chapters.
 
 ## Specifying the graphics API
 
