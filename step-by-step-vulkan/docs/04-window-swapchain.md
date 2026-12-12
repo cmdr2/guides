@@ -114,7 +114,7 @@ Same two-call pattern as before. The number of images is at least `minImageCount
 
 We can't render to a `VkImage` directly in most places; we need a view. The view says how we want to interpret the image: 2D, the same format as the swapchain, and the color aspect. One view per image.
 
-## The depth attachment
+## The depth buffer
 
 Our scene is three-dimensional, so without a depth buffer the triangles would be drawn in whatever order they arrive and the models would look wrong from most angles. We need a depth image.
 
@@ -134,7 +134,7 @@ for (VkFormat& format : depthFormatList) {
 assert(depthFormat != VK_FORMAT_UNDEFINED);
 ```
 
-The spec guarantees that at least one of these two formats works as a depth attachment. We prefer the 32-bit float one and fall back to the 24-bit one. The `S8_UINT` part is a stencil channel we don't use, but it comes along with both formats.
+The spec guarantees that at least one of these two formats works as a depth buffer. We prefer the 32-bit float one and fall back to the 24-bit one. The `S8_UINT` part is a stencil channel we don't use, but it comes along with both formats.
 
 The depth image itself is a normal Vulkan image:
 

@@ -21,7 +21,7 @@ VkBuffer vBuffer{ VK_NULL_HANDLE };
 
 The struct is the CPU-side description of a vertex. Position and normal are three floats each, texture coordinates are two floats. We'll store vertices interleaved, so all of this sits next to each other in memory, one vertex after another.
 
-The loading code goes inside `main`, after the depth attachment from step 4.
+The loading code goes inside `main`, after the depth buffer from step 4.
 
 ## Reading the file
 
