@@ -40,6 +40,8 @@ Go through the steps in order. [Step 0](00-scaffolding.md) creates the project f
 
 Type the code instead of copying it if you can. It is slower, but you will notice the parts that are easy to get wrong, like `sType` values, offsets and the order of the arguments.
 
+Use your favorite AI as much as you want alongside the guide. Ask it about anything that is unclear, or any doubt you have about how Vulkan works. A step is worth finishing only when you actually understand what the code does, and asking questions is a fast way to get there.
+
 Nothing appears on screen for the first few steps, and that is expected. Vulkan needs almost everything in place before it can draw a pixel. The application shows up in [step 10](10-render-loop.md), and that is also where the earlier work starts to make sense.
 
 !!! Tip
