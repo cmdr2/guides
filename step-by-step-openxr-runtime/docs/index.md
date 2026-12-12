@@ -35,7 +35,7 @@ Next are spaces and projection layers, paths, input, and a compositor that puts 
 
 Chapter 2 creates the folder the rest of the guide works in, `source/`, and every later chapter adds to it. Read the chapters in order, and type the code rather than copying it. It is slower, but it makes you look at the details that go wrong later, such as structure types, handle checks and lengths.
 
-Use your favorite AI as much as you want alongside the guide. Ask it about anything that is unclear, or any doubt you have about how an OpenXR runtime works. A chapter is worth finishing only when you actually understand what the code does, and asking questions is a fast way to get there.
+Use your favorite AI as much as you want alongside the guide. Ask it about anything that is unclear, or any doubt you have about how an OpenXR runtime works. Try to make sure you understand what the code actually does, and asking questions is a fast way to get there.
 
 Chapter 3 adds the shared helpers and has nothing to run yet, so it ends with a build alone. From chapter 4 on, every chapter ends with the same two commands:
 
