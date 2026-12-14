@@ -5,9 +5,9 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 
 # Step 6: Shader data and sync
 
-Up to now, everything we created was static. The mesh doesn't change, the swapchain images don't change, and the depth buffer doesn't change size. The next pieces are different: they're shared between the CPU and the GPU, and they change every frame. That means we need to think about buffering and synchronization.
+The shader needs values that change every frame: the camera matrices, one matrix per model, the light position. The CPU writes them into a buffer and the GPU reads them back. With two frames in flight, the CPU can be writing the next frame while the GPU is still reading the current one, so a single buffer would get overwritten mid-read.
 
-This step also creates the command pool, which the texture upload in step 7 needs.
+This step sets up the shader data buffers, the copies that keep those writes apart, and the synchronization objects that hold the CPU and the GPU in step. It also creates the command pool, which the texture upload in step 7 needs.
 
 Add these globals near the top of the file:
 

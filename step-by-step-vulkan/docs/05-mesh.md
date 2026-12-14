@@ -70,6 +70,8 @@ We use `uint16_t` for indices because Suzanne has fewer than 65536 vertices. Tha
 
 We only load `shapes[0]`. Suzanne is a single mesh, so that's all there is. A real loader would walk all shapes and materials.
 
+The last line of the loop gives every new vertex its own index, so `indices` ends up holding 0, 1, 2 and so on. Nothing in the data is shared anymore, and drawing is a simple walk over that list.
+
 ## Uploading to the GPU
 
 We put the vertices and indices into one buffer. The vertex data comes first, the index data starts right after it:
