@@ -43,7 +43,7 @@ Then the data we send from the CPU:
 struct ShaderData {
 	float4x4 projection;
 	float4x4 view;
-	float4x4 model[3];
+	float4x4 model[3]; // We track 3 objects
 	float4 lightPos;
 	uint32_t selected;
 };
@@ -176,7 +176,7 @@ Sampler2D textures[];
 struct ShaderData {
 	float4x4 projection;
 	float4x4 view;
-	float4x4 model[3];
+	float4x4 model[3]; // We track 3 objects
 	float4 lightPos;
 	uint32_t selected;
 };

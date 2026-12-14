@@ -19,7 +19,7 @@ uint32_t frameIndex{ 0 };
 struct ShaderData {
 	glm::mat4 projection;
 	glm::mat4 view;
-	glm::mat4 model[3];
+	glm::mat4 model[3]; // We track 3 objects
 	glm::vec4 lightPos{ 0.0f, -10.0f, 10.0f, 0.0f };
 	uint32_t selected{ 1 };
 } shaderData{};
@@ -47,7 +47,7 @@ The code that creates these objects goes inside `main`, after the mesh buffer up
 
 The CPU and GPU work in parallel. While the GPU is rendering frame *n*, the CPU can already prepare frame *n + 1*. To allow that, any resource that both sides touch has to exist more than once. If there were only one shader data buffer, the CPU would start overwriting the matrices while the GPU was still reading them.
 
-`maxFramesInFlight` is the number of frames we allow to overlap. Two is the usual choice: enough to keep the GPU busy, not so many that input latency becomes noticeable. Every resource that's written by the CPU and read by the GPU gets `maxFramesInFlight` copies.
+`maxFramesInFlight` is how many frames can be in flight at the same time. One is recorded on the CPU while the other is executed on the GPU. They don't run at the same moment, they only sit at different stages of the same pipeline, so they need their own copies of anything the CPU writes. Two is the usual choice: enough to keep the GPU busy, not so many that input latency becomes noticeable. Every resource that's written by the CPU and read by the GPU gets `maxFramesInFlight` copies.
 
 !!! Note
 
@@ -126,6 +126,8 @@ The fences are created in the signaled state. Without `VK_FENCE_CREATE_SIGNALED_
 We create one fence and one image-acquired semaphore per frame in flight. The render-complete semaphores are different: there's one per swapchain image, because presentation works per image, not per frame. There's a longer explanation in [Submit command buffer](https://www.howtovulkan.com/#submit-command-buffer). The short version is that presentation doesn't signal a semaphore when it's done with an image, so we match the semaphore to the image's lifetime instead of trying to reuse one semaphore across images.
 
 ## Command pool
+
+A command buffer is a list of work for the GPU. We record it on the CPU, one operation after another: bind a pipeline, draw vertices, insert a barrier. The list is then submitted to a queue and the GPU walks it in order. Recording does nothing by itself, the work only happens once the command buffer is submitted.
 
 Command buffers are allocated from a pool:
 
