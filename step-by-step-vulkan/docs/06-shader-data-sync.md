@@ -125,9 +125,17 @@ The fences are created in the signaled state. Without `VK_FENCE_CREATE_SIGNALED_
 
 We create one fence and one image-acquired semaphore per frame in flight. The render-complete semaphores are different: there's one per swapchain image, because presentation works per image, not per frame. There's a longer explanation in [Submit command buffer](https://www.howtovulkan.com/#submit-command-buffer). The short version is that presentation doesn't signal a semaphore when it's done with an image, so we match the semaphore to the image's lifetime instead of trying to reuse one semaphore across images.
 
-## Command pool
+## Command buffers and the pool
 
-A command buffer is a list of work for the GPU. We record it on the CPU, one operation after another: bind a pipeline, draw vertices, insert a barrier. The list is then submitted to a queue and the GPU walks it in order. Recording does nothing by itself, the work only happens once the command buffer is submitted.
+Everything the GPU does is recorded into a command buffer. It holds a list of commands that we fill in on the CPU: bind a pipeline, draw vertices, copy data into an image, insert a barrier. Filling the list is called recording, and it runs nothing. The GPU only sees the commands when the buffer is submitted to a queue, and then it executes them in the order they were recorded.
+
+Recording is CPU work and can happen at any time. Execution starts only after submission. In the render loop we record a buffer while the GPU is still working on an earlier one.
+
+A submitted buffer can't be recorded again until the GPU is done with it. That's why there is one per frame in flight, and why the fences from the previous section come first in the loop. They tell us when a buffer is free.
+
+We use command buffers in two places. One per frame for the render loop, and a temporary one for one-off work like the texture upload in step 7.
+
+Ours are all primary command buffers, the ones you submit to a queue directly. Secondary command buffers exist for work that several primary buffers share, which we don't have.
 
 Command buffers are allocated from a pool:
 
@@ -148,7 +156,7 @@ chk(vkAllocateCommandBuffers(device, &cbAllocCI, commandBuffers.data()));
 
 We set `VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT` because the render loop resets and re-records each command buffer every frame. The queue family has to match the queue we'll submit to, which is our graphics queue.
 
-The pool allocates `maxFramesInFlight` command buffers in one go. We record one command buffer per frame, so this matches the frame-in-flight count.
+The pool allocates `maxFramesInFlight` command buffers in one go, one per frame in flight.
 
 !!! Info
 
