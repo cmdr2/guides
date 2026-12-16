@@ -153,10 +153,6 @@ pub unsafe extern "system" fn create_session(
     }
     unsafe { *session = xr::Session::NULL };
 
-    if !instance::exists(instance) {
-        return xr::Result::ERROR_HANDLE_INVALID;
-    }
-
     let create_info = unsafe { &*create_info };
     if create_info.ty != xr::SessionCreateInfo::TYPE {
         log::error!("xrCreateSession: unexpected type in XrSessionCreateInfo");

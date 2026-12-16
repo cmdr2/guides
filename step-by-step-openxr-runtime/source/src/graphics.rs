@@ -6,8 +6,7 @@
 //! macOS.
 //!
 //! The module also holds the handful of OpenGL calls that API needs, and the output that turns the
-//! images of a finished frame into files. The output is here because it has nothing to say yet:
-//! once the runtime composites instead of dumping, it will have a file of its own.
+//! images of a finished frame into files.
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
