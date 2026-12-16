@@ -1,263 +1,57 @@
-# 9. Graphics and swapchains
+# 10. Swapchains
 
-Every chapter so far has been plumbing. There is an instance, a system, a session, a view configuration, and a [frame loop](08-frame-loop.md) that turns at the right rate. This is the chapter where the runtime finally lets an application draw something.
+[Chapter 9](09-graphics.md) taught the runtime which graphics API a session uses, and gave it the OpenGL calls it needs to make textures. The application still has nowhere to draw. This chapter adds swapchains: the images the runtime creates and the application fills, and the three calls that lend an image out and take it back.
 
-An application cannot render until it has two things: a graphics binding to say which API it draws with, and a swapchain to hand it textures of the right size. This chapter adds both, and uses OpenGL as the graphics API. The runtime creates the textures, the application renders into them, and the runtime reads them back when the frame is submitted. The runtime doesn't have a physical device to render to yet, so it just saves the rendered textures as PNG files.
+Most of the work here is validation and state. The interesting part is what a swapchain is and how its images move between the application and the runtime, so that comes first.
 
-OpenGL may seem like an odd choice, since it isn't the preferred choice nowadays, and macOS deprecated it years ago. But it is also the only API that works on Windows, Linux, and macOS with the same code, and is simple and can hand the runtime a drawable texture in three lines of code. That is more than enough to get started. We'll add more graphics APIs in later chapters.
+## What a swapchain is
 
-## Specifying the graphics API
+A swapchain is a set of images the runtime creates for the application to draw into. The images are in the session's graphics API: OpenGL textures for this runtime, `VkImage` objects for a Vulkan runtime. All the images in one swapchain have the same size and the same format.
 
-The graphics API is specified when the application creates its session. `xrCreateSession` takes an `XrSessionCreateInfo`, and its `next` chain carries a graphics binding structure: `XrGraphicsBindingOpenGLWin32KHR`, `XrGraphicsBindingOpenGLXlibKHR`, `XrGraphicsBindingOpenGLXcbKHR` or `XrGraphicsBindingOpenGLWaylandKHR`. Everything the runtime creates afterwards is in that API's terms, which is why the choice cannot be changed later in that session.
+An application never draws to the display itself. It draws into a swapchain image, releases it, and then names the swapchain in the frame it submits. The runtime decides what reaches the display: on a headset it puts the two eyes together, adds anything else the application submitted, and reprojects the result to the latest head pose. The image the application drew is the input to all of that.
 
-The binding belongs to the `XR_KHR_opengl_enable` extension, so an application has to enable it when it creates its instance. Add it to the instance's extension list in `src/instance.rs`:
+The runtime owns the images and the application borrows them. A swapchain's job is to keep that borrowing orderly: it hands out the next image in turn, holds an image back while the runtime is still reading it, and remembers which image was released last. That cycle is described in "The life of an image" below.
 
-```rust
-/// The extensions this runtime can enable.
-const SUPPORTED_EXTENSIONS: &[&str] = &["XR_KHR_opengl_enable"];
-```
+A stereo application usually creates one swapchain per eye, each at the size that eye's view recommends from [chapter 7](07-view-configurations.md). One swapchain shared by both eyes works too, see "Sub-images" below.
 
-The extension also defines one function, `xrGetOpenGLGraphicsRequirementsKHR`, which answers the lowest and highest OpenGL version the runtime can work with. Applications call it before they create a session (if that extension is supported), and expect the runtime to implement it, if supported.
+## The number of images
 
-## The graphics state
+The specification leaves the number of images in a swapchain to the runtime. Most runtimes pick three, and the reason is the compositor. It can hold the last two frames the application submitted: the newest one goes to the display, and the one before it is what the compositor compares against to see how the picture moved. That comparison is what reprojection uses to show a frame the application has not delivered yet. The third image is the one the application draws into while those two are held. With two, it would have to wait for the compositor to let go of one first.
 
-Create `src/graphics.rs`:
+More images do not add latency. A swapchain is not a queue. `xrEndFrame` takes the image the application released last, so an older released image is simply never shown. The extra image is room to work, so the application can render while the compositor is still reading another one.
 
-```rust
-//! The graphics API the application renders with, and where the runtime puts the result.
-//!
-//! `xrCreateSession` takes a graphics binding in its `next` chain, and every image the runtime
-//! hands out afterwards is in that API's terms: a texture for OpenGL, an `MTLTexture` for Metal, a
-//! `VkImage` for Vulkan. This runtime knows one API, OpenGL, which works on Windows, Linux and
-//! macOS.
-//!
-//! The module also holds the handful of OpenGL calls that API needs, and the output that turns the
-//! images of a finished frame into files.
+## Sub-images
 
-use std::ffi::c_void;
-use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+A frame does not point at a swapchain image directly. It points at an `XrSwapchainSubImage`, which says which part of which image to use. The structure has three fields:
 
-use openxr_sys as xr;
+- `swapchain` is the swapchain handle.
+- `imageRect` is the piece of the image that is in use, in pixels: an offset and an extent. An application that renders into a 1000 by 1000 region of a larger image says so here. Where the rectangle's origin sits depends on the graphics API, bottom left for OpenGL and top left for Vulkan.
+- `imageArrayIndex` picks one slice out of an array texture. It is 0 unless the swapchain was created with `arraySize` above 1, and the runtime has to reject an index that is too large.
 
-use crate::{instance, system};
+The split between a swapchain and a sub-image is there so that one image can supply more than one part of a frame. Two layouts are common:
 
-/// The graphics API a session renders with.
-#[derive(Clone, Copy, Debug)]
-pub enum Graphics {
-    OpenGl,
-}
+- One swapchain per eye, each view using the whole of its own image. That is what the test application in this chapter does.
+- One wide swapchain shared by both eyes. The left view's rectangle is the left half of the image and the right view's rectangle is the right half. The application renders both eyes into one image, and one swapchain covers the frame.
 
-/// Reads the graphics binding out of the chain `xrCreateSession` was given.
-///
-/// Only the structure type matters here. Each binding also carries the handles behind the
-/// application's context, and a runtime that composites on another thread needs them to make that
-/// context current. This runtime reads the textures on the application's own thread, where its
-/// context is already current, so the handles would have nothing to do.
-pub fn detect(next: *const c_void) -> Graphics {
-    let mut next = next.cast::<xr::BaseInStructure>();
-    unsafe {
-        while !next.is_null() {
-            let found = matches!(
-                (*next).ty,
-                xr::StructureType::GRAPHICS_BINDING_OPENGL_WIN32_KHR
-                    | xr::StructureType::GRAPHICS_BINDING_OPENGL_XLIB_KHR
-                    | xr::StructureType::GRAPHICS_BINDING_OPENGL_XCB_KHR
-                    | xr::StructureType::GRAPHICS_BINDING_OPENGL_WAYLAND_KHR
-            );
-            if found {
-                log::debug!("xrCreateSession: OpenGL graphics binding {:?}", (*next).ty);
-                return Graphics::OpenGl;
-            }
-            log::debug!("xrCreateSession: ignoring structure {:?}", (*next).ty);
-            next = (*next).next;
-        }
-    }
+A sub-image arrives with composition layers, which this runtime does not have yet. Each layer view carries an `XrSwapchainSubImage` saying where that view's pixels are. Until layers arrive the runtime reads a whole image at a time, and the layer chapter is where the rectangle gets checked.
 
-    // macOS has no OpenGL graphics binding structure in OpenXR. An application there that renders
-    // with OpenGL has nothing to put in the chain, so an empty chain defaults to OpenGL.
-    log::debug!("xrCreateSession: no graphics binding, assuming OpenGL");
-    Graphics::OpenGl
-}
+## The life of an image
 
-pub unsafe extern "system" fn get_open_gl_graphics_requirements(
-    instance: xr::Instance,
-    system_id: xr::SystemId,
-    requirements: *mut xr::GraphicsRequirementsOpenGLKHR,
-) -> xr::Result {
-    if requirements.is_null() {
-        return xr::Result::ERROR_VALIDATION_FAILURE;
-    }
-    if let Err(error) = system::get(instance, system_id) {
-        return error;
-    }
+An image in a swapchain is either with the application or with the runtime. The application moves it back and forth with three calls:
 
-    let requirements = unsafe { &mut *requirements };
-    if requirements.ty != xr::GraphicsRequirementsOpenGLKHR::TYPE {
-        log::error!(
-            "xrGetOpenGLGraphicsRequirementsKHR: unexpected type in \
-             XrGraphicsRequirementsOpenGLKHR"
-        );
-        return xr::Result::ERROR_VALIDATION_FAILURE;
-    }
+| Call | What it means | What this runtime does |
+| ---- | ------------- | ---------------------- |
+| `xrAcquireSwapchainImage` | The application claims the next image in the rotation. It gets back the index of that image. | Picks the next image. Fails with `XR_ERROR_CALL_ORDER_INVALID` if that image is still held. |
+| `xrWaitSwapchainImage` | The application asks to be allowed to write. The call blocks until the runtime is done reading the image, or the timeout runs out. | Returns at once. Nothing else reads the textures. |
+| `xrReleaseSwapchainImage` | The application is done with the image and hands it back. | Remembers the image as the last released and lets the runtime read it. |
 
-    // 4.1 is the newest version macOS offers, and it is more than this runtime asks for.
-    requirements.min_api_version_supported = xr::Version::new(4, 1, 0);
-    requirements.max_api_version_supported = xr::Version::new(4, 6, 0);
-    xr::Result::SUCCESS
-}
-```
+The order is always acquire, then wait, then release, and each call can be made once per image. Acquire comes first so that the application knows which image it is dealing with. Wait comes separately because acquire is not a promise that the image is free: in a runtime with a compositor, the image may still be sampled by the compositor's graphics work for the previous frame. Wait is the one call that can block. The timeout is in `XrSwapchainImageWaitInfo`; if it expires the call returns `XR_TIMEOUT_EXPIRED` and the application can skip the frame, and `XR_INFINITE_DURATION` waits until the image is free.
 
-Every structure in a chain starts with `type` and `next`, which is what makes a chain walkable by a runtime that does not know the structures in it. The specification also says a runtime must ignore structures it does not recognize, including those from an extension the application did not enable, which is why the loop can skip anything it does not want.
+Release does not mean the runtime is finished with the image. It means the runtime may now read it. The image stays with the runtime until the application acquires it again, which is why a release is not the end of anything. When a frame names a swapchain in a layer, the compositor uses the most recently released image of that swapchain. An image that is released and then never named in a layer is never shown.
 
-Each binding also carries handles to the application's OpenGL context: `hDC` and `hGLRC` on Windows, the display, drawable and context on X11. We don't need to read them right now. An OpenGL call acts on whichever context is current on the thread making it, and this runtime only calls OpenGL from inside the application's calls, on the application's rendering thread, where its context is already current. A runtime that reads textures on a thread of its own would need the handles, so it could make the context current there.
+Applications do not have to finish one image before starting the next. A renderer that pipelines two frames acquires and waits on one image while an older one is still being read, and the queues behind acquire and release are what make that work. The images come out in rotation, and wait and release work on the oldest image first.
 
-Now store the answer. In `src/session.rs`, add the field to `Session`:
-
-```rust
-    /// The API the application renders with, read from the binding it passed in.
-    pub graphics: Graphics,
-```
-
-and read the binding in `xrCreateSession`, in place of the comment that said the binding was not read yet:
-
-```rust
-    // `next` carries the graphics binding, which says which graphics API the application will
-    // render with. Every image the runtime hands out afterwards is in that API's terms, so this
-    // is decided once, here, and kept on the session.
-    let graphics = graphics::detect(create_info.next);
-```
-
-with the field set next to the others:
-
-```rust
-        graphics,
-```
-
-The imports at the top of the file grow too, because the frame now hands its images to the output and the output is the only thing that has the readback:
-
-```rust
-use crate::graphics::{self, Graphics};
-use crate::swapchain;
-```
-
-## The OpenGL calls
-
-Add OpenGL calls to `src/graphics.rs`. These create a texture, fill it, read it, delete it, and see whether the driver complained.
-
-```rust
-/// The target for every texture a swapchain holds.
-const GL_TEXTURE_2D: u32 = 0x0DE1;
-/// sRGB, eight bits per channel, with alpha. The one format we hand out and accept back.
-pub const GL_SRGB8_ALPHA8: i32 = 0x8C43;
-/// The pixel format for uploads and read backs.
-const GL_RGBA: u32 = 0x1908;
-/// The pixel type for uploads and read backs.
-const GL_UNSIGNED_BYTE: u32 = 0x1401;
-const GL_TEXTURE_MIN_FILTER: u32 = 0x2801;
-const GL_TEXTURE_MAG_FILTER: u32 = 0x2800;
-const GL_LINEAR: i32 = 0x2601;
-const GL_NO_ERROR: u32 = 0;
-
-#[cfg_attr(target_os = "windows", link(name = "opengl32"))]
-#[cfg_attr(target_os = "macos", link(name = "OpenGL", kind = "framework"))]
-#[cfg_attr(all(unix, not(target_os = "macos")), link(name = "GL"))]
-unsafe extern "system" {
-    fn glGenTextures(count: i32, textures: *mut u32);
-    fn glDeleteTextures(count: i32, textures: *const u32);
-    fn glBindTexture(target: u32, texture: u32);
-    fn glTexParameteri(target: u32, name: u32, value: i32);
-    fn glTexImage2D(
-        target: u32,
-        level: i32,
-        internal_format: i32,
-        width: i32,
-        height: i32,
-        border: i32,
-        format: u32,
-        pixel_type: u32,
-        pixels: *const c_void,
-    );
-    fn glGetTexImage(target: u32, level: i32, format: u32, pixel_type: u32, pixels: *mut c_void);
-    fn glGetError() -> u32;
-}
-
-/// Creates an empty texture with the format a swapchain image uses.
-pub fn create_texture(width: u32, height: u32) -> u32 {
-    let mut texture = 0;
-    unsafe {
-        glGenTextures(1, &mut texture);
-        glBindTexture(GL_TEXTURE_2D, texture);
-        // Sampling is never minified in a swapchain, but a texture without filters is not
-        // complete, and an incomplete texture is an error to draw from.
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            GL_SRGB8_ALPHA8,
-            width as i32,
-            height as i32,
-            0,
-            GL_RGBA,
-            GL_UNSIGNED_BYTE,
-            std::ptr::null(),
-        );
-    }
-    check("creating a texture");
-    texture
-}
-
-pub fn delete_texture(texture: u32) {
-    unsafe { glDeleteTextures(1, &texture) };
-}
-
-/// Copies a texture's pixels into `pixels`, which must hold `width * height * 4` bytes.
-pub fn read_texture(texture: u32, width: u32, height: u32, pixels: &mut [u8]) {
-    unsafe {
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glGetTexImage(
-            GL_TEXTURE_2D,
-            0,
-            GL_RGBA,
-            GL_UNSIGNED_BYTE,
-            pixels.as_mut_ptr().cast(),
-        );
-    }
-    check("reading a texture");
-
-    // OpenGL puts the first row of an image at the bottom, because the specification says the
-    // bottom left corner of a swapchain image is its origin. Every file format puts it at the
-    // top, so the rows are reversed on the way out.
-    let row = (width as usize) * 4;
-    for top in 0..(height as usize) / 2 {
-        let bottom = (height as usize) - 1 - top;
-        let (first, second) = pixels.split_at_mut(bottom * row);
-        first[(top * row)..(top * row + row)].swap_with_slice(&mut second[..row]);
-    }
-}
-
-/// Logs the OpenGL errors the driver is holding, oldest first.
-fn check(what: &str) {
-    loop {
-        let error = unsafe { glGetError() };
-        if error == GL_NO_ERROR {
-            return;
-        }
-        log::error!("OpenGL error {error:#x} while {what}");
-    }
-}
-```
-
-The `link` attribute is why this is a build-time dependency and not a runtime one: on Windows the crate links `opengl32.lib`, on macOS the `OpenGL` framework, and on Linux `libGL`, which is why a Linux build needs the GL development package installed. The alternative is to load the library and its function pointers at runtime, which is what a runtime that wants to build without a GL SDK would do, and it is thirty lines of `libloading` for no gain here.
-
-The row reversal is required because the OpenGL extension says the runtime must treat the bottom left corner of a swapchain image as the origin, so an application renders with the origin at the bottom left. A PNG has its first row at the top. Reading straight into the image and writing it out would produce every frame upside down.
-
-## What's a swapchain?
-
-A swapchain is a set of images the runtime creates for the application to draw into. The application never draws to the display itself. It draws into a swapchain image, and the runtime takes that image for the frame it is building. The images are in the session's graphics API: textures for OpenGL, `VkImage` objects for Vulkan.
-
-The runtime owns the images and the application borrows them. All the images of a swapchain have the same size and format, and the runtime picks how many there are. A stereo session usually has one swapchain per eye, at the size that eye's view recommends.
+The static image flag changes the cycle. A swapchain created with `XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT` has exactly one image, the application acquires and releases it once, and the runtime keeps the picture for good. The application never acquires it again. That is the right shape for a background or a logo that never changes.
 
 ## Swapchain formats
 
@@ -270,7 +64,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use openxr_sys as xr;
 use xr::Handle;
 
-use crate::graphics::{self, Graphics, Image};
+use crate::graphics::{self, Graphics};
 use crate::session;
 use crate::system;
 use crate::utils::Registry;
@@ -353,8 +147,6 @@ struct State {
     next: usize,
     /// The last image released, which is the one the submitted frame shows.
     released: Option<usize>,
-    /// Set when an image was released since the runtime last read the swapchain.
-    fresh: bool,
 }
 
 impl Swapchain {
@@ -377,19 +169,8 @@ impl Swapchain {
                 waited: VecDeque::new(),
                 next: 0,
                 released: None,
-                fresh: false,
             }),
         }
-    }
-
-    /// Takes the image the application released since the runtime last looked, if there is one.
-    fn take_release(&self) -> Option<usize> {
-        let mut state = self.state.lock().unwrap();
-        if !state.fresh {
-            return None;
-        }
-        state.fresh = false;
-        state.released
     }
 }
 
@@ -413,9 +194,7 @@ pub fn get(swapchain: xr::Swapchain) -> Option<Arc<Swapchain>> {
 }
 ```
 
-The specification leaves the number of images in a swapchain to the runtime. Most runtimes pick three, and the reason is the compositor. It can hold the last two frames the application submitted: the newest one goes to the display, and the one before it is what the compositor compares against to see how the picture moved. That comparison is what reprojection uses to show a frame the application has not delivered yet. The third image is the one the application draws into while those two are held. With two, it would have to wait for the compositor to let go of one first.
-
-More images do not add latency. A swapchain is not a queue. `xrEndFrame` takes the image the application released last, so an older released image is simply never shown. The extra image is room to work, so the application can render while the compositor is still reading another one.
+The swapchain is created once with all of its images, and the textures are never replaced. That is why the texture handles, and the image count, can be handed to the application on every `xrEnumerateSwapchainImages` call without asking the graphics driver again.
 
 ## Creating a swapchain
 
@@ -595,7 +374,7 @@ The images must be the same on every call for the lifetime of the swapchain. The
 
 ## Acquire, wait, release
 
-The three functions the frame loop uses are one state machine per swapchain.
+The three functions from "The life of an image" are one state machine per swapchain.
 
 ```rust
 pub unsafe extern "system" fn acquire_swapchain_image(
@@ -689,7 +468,6 @@ pub unsafe extern "system" fn release_swapchain_image(
         return xr::Result::ERROR_CALL_ORDER_INVALID;
     };
     state.released = Some(index);
-    state.fresh = true;
     xr::Result::SUCCESS
 }
 ```
@@ -737,6 +515,12 @@ The call goes at the top of `xrDestroySession` in `src/session.rs`, above the re
     swapchain::destroy_all(session);
 ```
 
+with `swapchain` added to the imports at the top of the file:
+
+```rust
+use crate::swapchain;
+```
+
 `remove_all` is a new method on `Registry` in `src/utils.rs`, next to `remove_if`. The difference matters: the cascade has to free the textures, which means holding the objects while they are removed, not just dropping them.
 
 ```rust
@@ -754,197 +538,13 @@ The call goes at the top of `xrDestroySession` in `src/session.rs`, above the re
             .filter_map(|handle| objects.remove(&handle))
             .collect()
     }
-
-    /// Every object that matches, copied out of the registry, for the calls that work on a whole
-    /// collection. The lock is not held while the caller uses them.
-    pub fn select(&self, mut matches: impl FnMut(&T) -> bool) -> Vec<Arc<T>> {
-        self.objects
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|object| matches(object))
-            .cloned()
-            .collect()
-    }
 ```
-
-`select` is there for the frame, which has to look at every swapchain of the session at once.
-
-## The first real pixels
-
-The runtime now has the application's textures at the end of the frame, and nothing to do with them. That is what the output is for.
-
-Reading back happens in `xrEndFrame`, after the frame has been validated. A new function in `src/swapchain.rs` collects the images:
-
-```rust
-/// Reads back the images the session's swapchains released since the last frame.
-///
-/// A finished frame does not name its images yet, because it carries no composition layers. Until
-/// it does, the runtime takes whatever the application released, in whatever order the registry
-/// returns the session's swapchains from. That is why the written files are numbered, and why the
-/// number does not fix which eye it is.
-pub fn take_frame_images(session: xr::Session) -> Vec<Image> {
-    let swapchains = SWAPCHAINS.select(|swapchain| swapchain.session == session);
-
-    let mut images = Vec::new();
-    for swapchain in swapchains {
-        let Some(index) = swapchain.take_release() else {
-            continue;
-        };
-        let mut image = Image::new(swapchain.width, swapchain.height);
-        graphics::read_texture(
-            swapchain.textures[index],
-            swapchain.width,
-            swapchain.height,
-            &mut image.pixels,
-        );
-        images.push(image);
-    }
-    images
-}
-```
-
-At the end of `xrEndFrame`, in place of the log line that stood there, the session lock is released and the images are read:
-
-```rust
-    drop(state);
-
-    // A finished frame does not name its images yet, because it carries no layers. Until it does,
-    // the runtime reads back whatever the application released, and the output writes it out.
-    let images = swapchain::take_frame_images(session);
-    graphics::present(&images);
-
-    log::debug!(
-        "xrEndFrame: display time {}, {} layers, {} images",
-        end_info.display_time.as_nanos(),
-        end_info.layer_count,
-        images.len()
-    );
-    xr::Result::SUCCESS
-```
-
-The output numbers the files itself, because it is the only place that knows how many it has written. The rest of the same file is the output:
-
-```rust
-/// One image of a frame, in memory, eight bits per channel.
-pub struct Image {
-    pub width: u32,
-    pub height: u32,
-    /// RGBA, rows top to bottom, four bytes per pixel, no padding between rows.
-    pub pixels: Vec<u8>,
-}
-
-impl Image {
-    pub fn new(width: u32, height: u32) -> Self {
-        Self {
-            width,
-            height,
-            pixels: vec![0; (width as usize) * (height as usize) * 4],
-        }
-    }
-}
-
-/// The output the runtime uses, made once from the environment when the first frame arrives.
-static OUTPUT: LazyLock<Mutex<Output>> = LazyLock::new(|| Mutex::new(Output::from_env()));
-
-struct Output {
-    directory: PathBuf,
-    /// How many frames to write, so that a run that is left going does not fill the disk. Zero
-    /// turns the files off, which is the quickest way to see the frame loop at full speed.
-    limit: u64,
-    written: u64,
-}
-
-impl Output {
-    fn from_env() -> Self {
-        let directory = std::env::var_os("XR_OUTPUT_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("output"));
-        let limit = std::env::var("XR_OUTPUT_LIMIT")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(10);
-
-        if let Err(error) = std::fs::create_dir_all(&directory) {
-            log::error!("output: cannot create {}: {error}", directory.display());
-        }
-
-        Self {
-            directory,
-            limit,
-            written: 0,
-        }
-    }
-
-    fn present(&mut self, images: &[Image]) {
-        if self.written >= self.limit {
-            if self.written == self.limit {
-                log::info!(
-                    "output: {} frames written, the rest are dropped",
-                    self.limit
-                );
-                // One past the limit is enough to know the message has been logged.
-                self.written += 1;
-            }
-            return;
-        }
-
-        // The number of frames written so far is also the number in the file name.
-        let index = self.written;
-        self.written += 1;
-
-        for (eye, image) in images.iter().enumerate() {
-            let path = self.directory.join(format!("frame-{index:06}-{eye}.png"));
-            match write_png(&path, image) {
-                Ok(()) => log::debug!(
-                    "output: {} ({}x{})",
-                    path.display(),
-                    image.width,
-                    image.height
-                ),
-                Err(error) => log::error!("output: cannot write {}: {error}", path.display()),
-            }
-        }
-    }
-}
-
-fn write_png(path: &Path, image: &Image) -> Result<(), Box<dyn std::error::Error>> {
-    let file = std::fs::File::create(path)?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), image.width, image.height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    // The pixels are colour managed, so say so instead of leaving the viewer to guess.
-    encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-    // The pictures are mostly flat colour, so the fast setting already compresses them well.
-    // Waiting for the small files a slow setting would give is time the frame loop does not have.
-    encoder.set_compression(png::Compression::Fast);
-
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(&image.pixels)?;
-    Ok(())
-}
-
-/// Hands the images of one finished frame to the output.
-pub fn present(images: &[Image]) {
-    OUTPUT.lock().unwrap().present(images);
-}
-```
-
-Two knobs, both from the environment:
-
-- `XR_OUTPUT_DIR` is where the files go, `output` by default.
-- `XR_OUTPUT_LIMIT` is how many frames to write, ten by default, and `0` turns writing off.
-
-!!! Warning "Tech Debt"
-
-    The runtime reads back whatever the application released, because a frame with no layers does not say which image belongs to which view. The images come out in the order the swapchain map returns them, so the number in a file name does not fix which eye it is, and the two can swap numbers between runs. That is the next chapter's job. Until then nothing here checks that the two images come from the same frame or that the application submitted them at all.
 
 ## Dispatch
 
-Eight names in `instance_function`, next to `xrRequestExitSession`, in `src/lib.rs`:
+Seven names in `instance_function`, next to `xrRequestExitSession`, in `src/lib.rs`:
 
 ```rust
-        "xrGetOpenGLGraphicsRequirementsKHR" => graphics::get_open_gl_graphics_requirements,
         "xrEnumerateSwapchainFormats" => swapchain::enumerate_swapchain_formats,
         "xrCreateSwapchain" => swapchain::create_swapchain,
         "xrDestroySwapchain" => swapchain::destroy_swapchain,
@@ -954,7 +554,7 @@ Eight names in `instance_function`, next to `xrRequestExitSession`, in `src/lib.
         "xrReleaseSwapchainImage" => swapchain::release_swapchain_image,
 ```
 
-and the two new modules in `src/lib.rs`, which keeps the list alphabetical:
+and `mod swapchain;` in the module list in `src/lib.rs`, which keeps the list alphabetical:
 
 ```rust
 mod events;
@@ -966,34 +566,9 @@ mod system;
 mod utils;
 ```
 
-with `png` added to the dependencies:
-
-```toml
-[dependencies]
-env_logger = "0.11"
-log = "0.4"
-openxr-sys = "0.14"
-png = "0.18"
-```
-
-Compressing a 2064 by 2208 image in a debug build takes about a sixth of a second, which is longer than a frame interval. Dependencies can be optimized separately, so add this to the bottom of `Cargo.toml`:
-
-```toml
-# Dependencies are built optimized even in a debug build. Compressing a PNG at the panel's
-# resolution is slow enough when unoptimized that it would dominate the frame loop.
-[profile.dev.package."*"]
-opt-level = 2
-```
-
 ## Build and test
 
-The test application now needs an OpenGL context and a way to draw:
-
-```bash
-pip install glfw PyOpenGL
-```
-
-Replace `test.py`:
+The test application now draws a triangle into the images the runtime makes. Replace `test.py`:
 
 ```python
 import ctypes
@@ -1222,6 +797,13 @@ glfw.terminate()
 print("ok")
 ```
 
+What the application does, in order:
+
+- Asks for the pixel formats the runtime supports and picks the first one.
+- Asks the runtime for the recommended image size of each view, and creates one swapchain per view at that size.
+- Enumerates the images of each swapchain, and checks each one by attaching it to an OpenGL framebuffer. A texture the driver will not accept as a render target would fail `glCheckFramebufferStatus` here.
+- Each frame, for each eye, acquires an image, waits for it, draws the triangle into it, and releases it. At the end of the frame it calls `xrEndFrame` with `layer_count=0`, because this runtime has no layers yet.
+
 Build and run:
 
 ```bash
@@ -1242,37 +824,19 @@ swapchain formats: ['0x8c43']
 swapchain 0: 2064x2208, textures [1, 2, 3]
 swapchain 1: 2064x2208, textures [4, 5, 6]
 frame 0: display time 1011111101
-frame 1: display time 1222222210
-frame 2: display time 1466666652
-frame 3: display time 1711111094
-frame 4: display time 1944444425
-state: STOPPING at 2174863000ns
-state: IDLE at 2174972300ns
-state: EXITING at 2174973100ns
+frame 1: display time 1022222212
+frame 2: display time 1033333323
+frame 3: display time 1044444434
+frame 4: display time 1055555545
+state: STOPPING at 1064863000ns
+state: IDLE at 1064972300ns
+state: EXITING at 1064973100ns
 ok
 ```
 
-The texture names are the driver's, so they differ from machine to machine, and the OpenGL version line says whatever your driver reports.
+The texture names are the driver's, so they differ from machine to machine, and the OpenGL version line says whatever your driver reports. The frames are one period apart because nothing reads the images back yet.
 
-The five frames are about 200 milliseconds apart, not 11. The frame loop is still throttling at 90 Hz, but the runtime spends longer than that writing two 2064 by 2208 PNGs at the end of every frame, so each frame misses the next interval and starts at the one after it. Set `XR_OUTPUT_LIMIT=0` and the display times fall back to one period apart.
-
-```bash
-ls output
-```
-
-```
-frame-000000-0.png  frame-000000-1.png
-frame-000001-0.png  frame-000001-1.png
-...
-```
-
-The `-0` and `-1` are the two eyes, but which eye gets which number is not fixed. With no layers the runtime has no view to name them by, so the number follows the order the swapchain map happens to return. The two files can swap numbers from one run to the next.
-
-Open one. It is orange on dark blue, with a triangle at the angle the shader was given, and the two eyes are tinted differently. The application drew it into a texture the runtime created, and the runtime read it back and wrote it out.
-
-!!! Tip
-
-    Change the colour in the fragment shader and run again. Nothing in the runtime knows what a triangle is, and the pictures change anyway: that is the shape of the contract. The runtime hands out images, and what is in them is the application's business.
+The application drew the triangle into six textures the runtime created, and nothing came of it. The frames ended with no layers, so the runtime dropped them, and every release it recorded went nowhere. Nothing is written to disk. The next chapter reads the released images and turns each frame into files.
 
 !!! Tip
 
@@ -1280,13 +844,12 @@ Open one. It is orange on dark blue, with a triangle at the angle the shader was
 
 ## Rules that will matter later
 
-- **The binding is chosen once.** Everything the runtime allocates afterwards is in that API's terms, which is why the binding arrives at `xrCreateSession` and nowhere else.
 - **The image count is not the application's choice.** The runtime picks it, the application asks how many it got, and a renderer that assumes two images is a renderer that breaks on a runtime that chose three.
 - **Acquire, wait, release is a pipeline.** Acquire only names an image. Wait is where the runtime may block, and it is what keeps the application from writing over a frame that is still being read.
 - **The image outlives the release.** After `xrReleaseSwapchainImage` the runtime owns the image until the application acquires it again. A runtime that reads it later, or from another thread, has to fence the graphics API first.
 - **Destroy has to drain.** The specification says all submitted graphics commands that refer to a swapchain must have finished before `xrDestroySwapchain`, which is why the Vulkan and Metal bindings will need a wait here and OpenGL does not.
-- **The format has to match on the way out.** The runtime interprets the image as the format it handed out. Reading back as `GL_RGBA` when the texture is sRGB is fine, because the bytes are the same; treating them as linear would not be.
+- **A sub-image is a rectangle, not a swapchain.** One image can feed more than one view, so the view's pixels are named separately from the image they live in.
 
 ## What is still missing
 
-The pictures are real, but the runtime does not know what they are. It has two images with no idea which is the left eye, where the eye was pointing, or what its field of view is, so it cannot compose them, and it cannot put anything in front of the user except a file. The next chapter adds reference spaces, `xrLocateViews` and projection layers: the three things a frame needs before it can say what it means.
+The application draws, and the runtime keeps the textures and the release state, but no frame has anything to show yet. It ends with no layers, and the runtime does not read the images it was given. The next chapter reads the released images at `xrEndFrame` and writes each one out as a file.

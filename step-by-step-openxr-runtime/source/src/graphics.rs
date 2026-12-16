@@ -14,7 +14,7 @@ use std::sync::{LazyLock, Mutex};
 
 use openxr_sys as xr;
 
-use crate::{instance, system};
+use crate::system;
 
 /// The graphics API a session renders with.
 #[derive(Clone, Copy, Debug)]
@@ -62,9 +62,6 @@ pub unsafe extern "system" fn get_open_gl_graphics_requirements(
     if requirements.is_null() {
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
-    if !instance::exists(instance) {
-        return xr::Result::ERROR_HANDLE_INVALID;
-    }
     if let Err(error) = system::get(instance, system_id) {
         return error;
     }
@@ -84,23 +81,23 @@ pub unsafe extern "system" fn get_open_gl_graphics_requirements(
     xr::Result::SUCCESS
 }
 
-/// `GL_TEXTURE_2D`, the target for every texture a swapchain holds.
-pub const TEXTURE_2D: u32 = 0x0DE1;
-/// `GL_SRGB8_ALPHA8`, the format we hand out and the only one we accept back.
-pub const SRGB8_ALPHA8: i32 = 0x8C43;
-/// `GL_RGBA`, the pixel format for uploads and read backs.
-pub const RGBA: u32 = 0x1908;
-/// `GL_UNSIGNED_BYTE`, the pixel type for uploads and read backs.
-pub const UNSIGNED_BYTE: u32 = 0x1401;
-const TEXTURE_MIN_FILTER: u32 = 0x2801;
-const TEXTURE_MAG_FILTER: u32 = 0x2800;
-const LINEAR: i32 = 0x2601;
-const NO_ERROR: u32 = 0;
+/// The target for every texture a swapchain holds.
+const GL_TEXTURE_2D: u32 = 0x0DE1;
+/// sRGB, eight bits per channel, with alpha. The one format we hand out and accept back.
+pub const GL_SRGB8_ALPHA8: i32 = 0x8C43;
+/// The pixel format for uploads and read backs.
+const GL_RGBA: u32 = 0x1908;
+/// The pixel type for uploads and read backs.
+const GL_UNSIGNED_BYTE: u32 = 0x1401;
+const GL_TEXTURE_MIN_FILTER: u32 = 0x2801;
+const GL_TEXTURE_MAG_FILTER: u32 = 0x2800;
+const GL_LINEAR: i32 = 0x2601;
+const GL_NO_ERROR: u32 = 0;
 
 #[cfg_attr(target_os = "windows", link(name = "opengl32"))]
 #[cfg_attr(target_os = "macos", link(name = "OpenGL", kind = "framework"))]
 #[cfg_attr(all(unix, not(target_os = "macos")), link(name = "GL"))]
-unsafe extern "C" {
+unsafe extern "system" {
     fn glGenTextures(count: i32, textures: *mut u32);
     fn glDeleteTextures(count: i32, textures: *const u32);
     fn glBindTexture(target: u32, texture: u32);
@@ -125,20 +122,20 @@ pub fn create_texture(width: u32, height: u32) -> u32 {
     let mut texture = 0;
     unsafe {
         glGenTextures(1, &mut texture);
-        glBindTexture(TEXTURE_2D, texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
         // Sampling is never minified in a swapchain, but a texture without filters is not
         // complete, and an incomplete texture is an error to draw from.
-        glTexParameteri(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR);
-        glTexParameteri(TEXTURE_2D, TEXTURE_MAG_FILTER, LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexImage2D(
-            TEXTURE_2D,
+            GL_TEXTURE_2D,
             0,
-            SRGB8_ALPHA8,
+            GL_SRGB8_ALPHA8,
             width as i32,
             height as i32,
             0,
-            RGBA,
-            UNSIGNED_BYTE,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
             std::ptr::null(),
         );
     }
@@ -153,25 +150,26 @@ pub fn delete_texture(texture: u32) {
 /// Copies a texture's pixels into `pixels`, which must hold `width * height * 4` bytes.
 pub fn read_texture(texture: u32, width: u32, height: u32, pixels: &mut [u8]) {
     unsafe {
-        glBindTexture(TEXTURE_2D, texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
         glGetTexImage(
-            TEXTURE_2D,
+            GL_TEXTURE_2D,
             0,
-            RGBA,
-            UNSIGNED_BYTE,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
             pixels.as_mut_ptr().cast(),
         );
     }
     check("reading a texture");
 
     // OpenGL puts the first row of an image at the bottom, because the specification says the
-    // bottom left corner of a swapchain image is its origin. Every file format puts it at the
-    // top, so the rows are reversed on the way out.
-    let row = width as usize * 4;
-    for top in 0..height as usize / 2 {
-        let bottom = height as usize - 1 - top;
+    // bottom left corner of a swapchain image is its origin. The flip happens here so that the
+    // first row in memory is the top of the picture, the way files and Vulkan, Metal and D3D
+    // store it.
+    let row = (width as usize) * 4;
+    for top in 0..(height as usize) / 2 {
+        let bottom = (height as usize) - 1 - top;
         let (first, second) = pixels.split_at_mut(bottom * row);
-        first[top * row..top * row + row].swap_with_slice(&mut second[..row]);
+        first[(top * row)..(top * row + row)].swap_with_slice(&mut second[..row]);
     }
 }
 
@@ -179,7 +177,7 @@ pub fn read_texture(texture: u32, width: u32, height: u32, pixels: &mut [u8]) {
 fn check(what: &str) {
     loop {
         let error = unsafe { glGetError() };
-        if error == NO_ERROR {
+        if error == GL_NO_ERROR {
             return;
         }
         log::error!("OpenGL error {error:#x} while {what}");
@@ -199,7 +197,7 @@ impl Image {
         Self {
             width,
             height,
-            pixels: vec![0; width as usize * height as usize * 4],
+            pixels: vec![0; (width as usize) * (height as usize) * 4],
         }
     }
 }

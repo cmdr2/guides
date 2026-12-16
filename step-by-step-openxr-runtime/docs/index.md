@@ -19,15 +19,26 @@ The loader itself is not written here, and neither is an application. Applicatio
 
 ## Chapters
 
-1. [OpenXR and the loader](01-openxr.md) - the application, loader and runtime split, how the loader discovers a runtime, and the two functions that connect them.
-2. [Scaffolding](02-scaffolding.md) - the crate, the runtime manifest, runtime negotiation, the dispatch table, and a first instance that does nothing.
-3. [Scaffolding, part 2](03-scaffolding-2.md) - the shared helpers: a registry that maps handles to objects, string conversion for the fixed-size arrays, and the two `ToString` functions, waiting to be wired up.
-4. [The instance](04-instance.md) - `xrCreateInstance` validation, destroy, instance properties, extension enumeration, and the result and structure type string functions.
-5. [The system and the event queue](05-system.md) - form factors, `XrSystemId`, the clock behind `XrTime`, and the queue behind `xrPollEvent`.
-6. [The session](06-session.md) - creating a session against a system, the session state machine, and the events it reports.
-7. [View configurations](07-view-configurations.md) - what a system can render, how many views each configuration has, and what size they should be.
-8. [The frame loop](08-frame-loop.md) - the three functions an application calls every frame, the throttle behind them, and the order they have to happen in.
-9. [Graphics and swapchains](09-graphics-and-swapchains.md) - the OpenGL extension, the images the runtime hands out for an application to draw into, and the first frames it draws.
+- [1. OpenXR and the loader](01-openxr.md) - the application, loader and runtime split, how the loader discovers a runtime, and the two functions that connect them.
+
+### Scaffolding
+
+- [2. Scaffolding](02-scaffolding.md) - the crate, the runtime manifest, runtime negotiation, the dispatch table, and a first instance that does nothing.
+- [3. Scaffolding, part 2](03-scaffolding-2.md) - the shared helpers: a registry that maps handles to objects, string conversion for the fixed-size arrays, and the two `ToString` functions, waiting to be wired up.
+
+### State management
+
+- [4. The instance](04-instance.md) - `xrCreateInstance` validation, destroy, instance properties, extension enumeration, and the result and structure type string functions.
+- [5. The system and the event queue](05-system.md) - form factors, `XrSystemId`, the clock behind `XrTime`, and the queue behind `xrPollEvent`.
+- [6. The session](06-session.md) - creating a session against a system, the session state machine, and the events it reports.
+- [7. View configurations](07-view-configurations.md) - what a system can render, how many views each configuration has, and what size they should be.
+- [8. The frame loop](08-frame-loop.md) - the three functions an application calls every frame, the throttle behind them, and the order they have to happen in.
+
+### Graphics
+
+- [9. Graphics](09-graphics.md) - the graphics binding, the OpenGL extension, and the handful of OpenGL calls the runtime needs to make textures and read them back.
+- [10. Swapchains](10-swapchains.md) - the images the runtime creates for the application to draw into, what a sub-image is, and the acquire, wait and release lifecycle.
+- [11. The first pixels](11-first-pixels.md) - reading the released images at the end of the frame and writing them out as PNG files.
 
 Next are spaces and projection layers, paths, input, and a compositor that puts the frames in front of the user.
 
@@ -55,5 +66,5 @@ On macOS, use `demo-runtime.macos.json` and the Linux command.
 ## What you need
 
 - Rust 1.85 or newer, for edition 2024.
-- Python 3 and [`pip install openxr`](https://pypi.org/project/openxr/), which installs [pyopenxr](https://github.com/cmbruns/pyopenxr) together with the Khronos OpenXR loader. That is the application side used for testing, so no headset and no C++ toolchain are needed. From [chapter 9](09-graphics-and-swapchains.md) on, the test application also needs `pip install glfw PyOpenGL` for its OpenGL context and its drawing.
+- Python 3 and [`pip install openxr`](https://pypi.org/project/openxr/), which installs [pyopenxr](https://github.com/cmbruns/pyopenxr) together with the Khronos OpenXR loader. That is the application side used for testing, so no headset and no C++ toolchain are needed. From [chapter 9](09-graphics.md) on, the test application also needs `pip install glfw PyOpenGL` for its OpenGL context and its drawing.
 - Windows, Linux or macOS. The runtime code is platform neutral; only the manifest paths differ, and `XR_RUNTIME_JSON` works the same on all three. On Linux the runtime links against `libGL`, so the GL development package has to be installed to build it.

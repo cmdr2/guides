@@ -4,7 +4,7 @@ An XR application does not draw one picture. It draws one picture per refresh of
 
 Three functions sit at its centre: `xrWaitFrame`, `xrBeginFrame` and `xrEndFrame`. Every application calls all three on every frame.
 
-This chapter adds those three functions and the state they share. It does not draw anything yet, because the runtime doesn't yet have a texture that can be drawn into. So a frame that reaches the runtime is checked and then dropped. The next chapter adds the graphics binding and the swapchains, which is what an application needs before it can render anything.
+This chapter adds those three functions and the state they share. It does not draw anything yet, because the runtime doesn't yet have a texture that can be drawn into. So a frame that reaches the runtime is checked and then dropped. The next chapter adds the graphics binding, which says which API the application renders with.
 
 ## The loop
 
@@ -474,4 +474,4 @@ Every display time is exactly 11,111,111 nanoseconds after the one before it. No
 
 ## What is still missing
 
-The loop turns at the right rate, but the frame it turns on is empty, because the application has nowhere to draw. Before it can render, an application needs a graphics binding to say which API it will use, and swapchains to hand it images of the right size. The next chapter adds both, and a frame that ends with something the application drew, written out to a file.
+The loop turns at the right rate, but the frame it turns on is empty, because the application has nowhere to draw. Before it can render, an application needs a graphics binding to say which API it will use, and swapchains to hand it images of the right size. The next chapter adds the binding, the chapter after it adds the swapchains, and the one after that reads what the application drew back out.

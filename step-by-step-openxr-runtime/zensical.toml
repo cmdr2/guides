@@ -12,14 +12,22 @@ extra_css = ["stylesheets/extra.css"]
 nav = [
   { "Overview" = "index.md" },
   { "1. OpenXR and the loader" = "01-openxr.md" },
-  { "2. Scaffolding" = "02-scaffolding.md" },
-  { "3. Scaffolding, part 2" = "03-scaffolding-2.md" },
-  { "4. The instance" = "04-instance.md" },
-  { "5. The system and the event queue" = "05-system.md" },
-  { "6. The session" = "06-session.md" },
-  { "7. View configurations" = "07-view-configurations.md" },
-  { "8. The frame loop" = "08-frame-loop.md" },
-  { "9. Graphics and swapchains" = "09-graphics-and-swapchains.md" },
+  { "Scaffolding" = [
+    { "2. Scaffolding" = "02-scaffolding.md" },
+    { "3. Scaffolding, part 2" = "03-scaffolding-2.md" },
+  ] },
+  { "State management" = [
+    { "4. The instance" = "04-instance.md" },
+    { "5. The system and the event queue" = "05-system.md" },
+    { "6. The session" = "06-session.md" },
+    { "7. View configurations" = "07-view-configurations.md" },
+    { "8. The frame loop" = "08-frame-loop.md" },
+  ] },
+  { "Graphics" = [
+    { "9. Graphics" = "09-graphics.md" },
+    { "10. Swapchains" = "10-swapchains.md" },
+    { "11. The first pixels" = "11-first-pixels.md" },
+  ] },
 ]
 
 [project.theme]

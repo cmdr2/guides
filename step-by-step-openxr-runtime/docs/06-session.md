@@ -31,7 +31,6 @@ use openxr_sys as xr;
 use xr::Handle;
 
 use crate::events::{self, Event};
-use crate::instance;
 use crate::system;
 use crate::utils::{self, Registry};
 

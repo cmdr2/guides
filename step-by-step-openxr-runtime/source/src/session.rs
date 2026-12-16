@@ -11,7 +11,6 @@ use xr::Handle;
 
 use crate::events::{self, Event};
 use crate::graphics::{self, Graphics};
-use crate::instance;
 use crate::swapchain;
 use crate::system;
 use crate::utils::{self, Registry};
@@ -121,10 +120,6 @@ pub unsafe extern "system" fn create_session(
         return xr::Result::ERROR_VALIDATION_FAILURE;
     }
     unsafe { *session = xr::Session::NULL };
-
-    if !instance::exists(instance) {
-        return xr::Result::ERROR_HANDLE_INVALID;
-    }
 
     let create_info = unsafe { &*create_info };
     if create_info.ty != xr::SessionCreateInfo::TYPE {

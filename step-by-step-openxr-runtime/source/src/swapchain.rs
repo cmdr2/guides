@@ -5,7 +5,6 @@
 //! when the frame is submitted, and may read it until the application acquires it again.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use openxr_sys as xr;
@@ -18,20 +17,15 @@ use crate::utils::Registry;
 
 /// How many images a swapchain holds.
 ///
-/// The specification leaves the number to the runtime. Three is the usual answer: the application
-/// draws into one while the runtime still reads another, and one is spare.
+/// The specification leaves the number to the runtime. Three is the usual answer: the compositor
+/// reads the newest image for the display and keeps the one before it to compare against, and the
+/// application draws into the third.
 const IMAGE_COUNT: usize = 3;
-
-/// The order swapchains were created in, so a frame's images come out in the order the
-/// application made them.
-static CREATED: AtomicU64 = AtomicU64::new(0);
 
 /// Everything the runtime remembers about one swapchain.
 #[derive(Debug)]
 pub struct Swapchain {
     pub session: xr::Session,
-    /// The position of this swapchain among the session's, which names the written pictures.
-    order: u64,
     pub width: u32,
     pub height: u32,
     /// A static swapchain hands out its only image once, for the whole life of the session.
@@ -69,7 +63,6 @@ impl Swapchain {
     ) -> Self {
         Self {
             session,
-            order: CREATED.fetch_add(1, Ordering::Relaxed),
             width,
             height,
             static_image,
@@ -126,11 +119,11 @@ pub fn destroy_all(session: xr::Session) {
 /// Reads back the images the session's swapchains released since the last frame.
 ///
 /// A finished frame does not name its images yet, because it carries no composition layers. Until
-/// it does, the runtime takes what the application handed over, in the order the swapchains were
-/// created, which is why the written files are numbered rather than named.
+/// it does, the runtime takes whatever the application released, in whatever order the registry
+/// returns the session's swapchains from. That is why the written files are numbered, and why the
+/// number does not fix which eye it is.
 pub fn take_frame_images(session: xr::Session) -> Vec<Image> {
-    let mut swapchains = SWAPCHAINS.select(|swapchain| swapchain.session == session);
-    swapchains.sort_by_key(|swapchain| swapchain.order);
+    let swapchains = SWAPCHAINS.select(|swapchain| swapchain.session == session);
 
     let mut images = Vec::new();
     for swapchain in swapchains {
@@ -176,7 +169,7 @@ pub unsafe extern "system" fn enumerate_swapchain_formats(
         return xr::Result::ERROR_SIZE_INSUFFICIENT;
     }
 
-    unsafe { *formats = graphics::SRGB8_ALPHA8 as i64 };
+    unsafe { *formats = graphics::GL_SRGB8_ALPHA8 as i64 };
     xr::Result::SUCCESS
 }
 
@@ -201,7 +194,7 @@ pub unsafe extern "system" fn create_swapchain(
     }
 
     // The only format we hand out, and the only one we take back.
-    if create_info.format != graphics::SRGB8_ALPHA8 as i64 {
+    if create_info.format != graphics::GL_SRGB8_ALPHA8 as i64 {
         log::error!(
             "xrCreateSwapchain: format {} is not supported",
             create_info.format
