@@ -1,22 +1,22 @@
 /*
- * The theme sizes the root font at 125%, and scales it up on wide screens
- * (137.5% and 150%). That reads fine on a 24 inch monitor, but a little small
- * on a laptop screen. Every value here is 10% larger than before, which is
- * the same as browsing the guide at 110% zoom.
+ * The theme sizes the root font at 125% on every screen, and scales it up on
+ * wide screens (137.5% at 100em and 150% at 125em). Our laptop picked the
+ * theme's 90% scale, which read a little small.
+ *
+ * The size below is 99% of the theme's 125%, the same as browsing the guide
+ * at 110% zoom. It holds up to 100em, which is the 24 inch monitor, so the
+ * monitor keeps the exact size it had before. Phones and tablets, being
+ * narrower than 76.25em, still get the theme's own 125%.
  */
 
-html {
-  font-size: 123.75%; /* 125% * 0.99 */
-}
-
-@media screen and (min-width: 100em) {
+@media screen and (min-width: 76.25em) {
   html {
-    font-size: 136.125%; /* 137.5% * 0.99 */
+    font-size: 123.75%; /* 125% * 0.99 */
   }
 }
 
 @media screen and (min-width: 125em) {
   html {
-    font-size: 148.5%; /* 150% * 0.99 */
+    font-size: 135%; /* 150% * 0.9 */
   }
 }
