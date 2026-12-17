@@ -1,57 +1,40 @@
 # 10. Swapchains
 
-[Chapter 9](09-graphics.md) taught the runtime which graphics API a session uses, and gave it the OpenGL calls it needs to make textures. The application still has nowhere to draw. This chapter adds swapchains: the images the runtime creates and the application fills, and the three calls that lend an image out and take it back.
+[Chapter 9](09-graphics.md) taught the runtime which graphics API a session uses, and gave it the OpenGL calls it needs to make textures. The application still has nowhere to draw. This chapter adds swapchains: the images the runtime creates and the application draws into.
 
-Most of the work here is validation and state. The interesting part is what a swapchain is and how its images move between the application and the runtime, so that comes first.
+## Swapchains, layers, frames and images
 
-## What a swapchain is
+This is a simplified explanation of the process. Details will be introduced and tightened as each topic is explored in more depth.
 
-A swapchain is a set of images the runtime creates for the application to draw into. The images are in the session's graphics API: OpenGL textures for this runtime, `VkImage` objects for a Vulkan runtime. All the images in one swapchain have the same size and the same format.
+A swapchain is like a virtual image. To the application it represents one image to draw into, but inside it holds one or more real images, all the same size and format. An application can create several swapchains, each representing one virtual image. One for the rendered scene, one for a menu in front of the user, and so on. The application draws into them, usually once per frame, and it can skip rendering to a swapchain when its image has not changed.
 
-An application never draws to the display itself. It draws into a swapchain image, releases it, and then names the swapchain in the frame it submits. The runtime decides what reaches the display: on a headset it puts the two eyes together, adds anything else the application submitted, and reprojects the result to the latest head pose. The image the application drew is the input to all of that.
+At the end of a frame, the application presents a set of layers. Layers work like the layers in an image editing program: the runtime's compositor combines them into one final image, which is drawn on the headset's display. Each layer names a swapchain and the region to take from it, plus where it sits in the world. The compositor reads the most recently finished image in that swapchain and composites its pixels.
 
-The runtime owns the images and the application borrows them. A swapchain's job is to keep that borrowing orderly: it hands out the next image in turn, holds an image back while the runtime is still reading it, and remembers which image was released last. That cycle is described in "The life of an image" below.
+A swapchain holds several images so the application can start drawing the next one while the compositor is still reading the previous one. It is the same idea as double or triple buffering.
 
-A stereo application usually creates one swapchain per eye, each at the size that eye's view recommends from [chapter 7](07-view-configurations.md). One swapchain shared by both eyes works too, see "Sub-images" below.
+A swapchain is independent of layers and frames. If several layers name the same swapchain, the compositor reads the same underlying image for each of them.
 
-## The number of images
+## The number of images in a swapchain
 
-The specification leaves the number of images in a swapchain to the runtime. Most runtimes pick three, and the reason is the compositor. It can hold the last two frames the application submitted: the newest one goes to the display, and the one before it is what the compositor compares against to see how the picture moved. That comparison is what reprojection uses to show a frame the application has not delivered yet. The third image is the one the application draws into while those two are held. With two, it would have to wait for the compositor to let go of one first.
+The runtime picks the number of images, and most pick three. The compositor keeps one on its way to the display, keeps the one before it to compare against for reprojection, and the application draws into the third.
 
-More images do not add latency. A swapchain is not a queue. `xrEndFrame` takes the image the application released last, so an older released image is simply never shown. The extra image is room to work, so the application can render while the compositor is still reading another one.
+A static swapchain is a special case. It has exactly one image, and the application acquires, renders and releases it once for the life of that swapchain. Since it has given up the right to write it again, that image stays the most recently released one, and every frame that names the swapchain reuses the same pixels. That fits a logo or any overlay that never changes.
 
-## Sub-images
+## Acquiring, waiting and releasing
 
-A frame does not point at a swapchain image directly. It points at an `XrSwapchainSubImage`, which says which part of which image to use. The structure has three fields:
+An image in a swapchain is either with the application or with the runtime. The application moves it with three calls:
 
-- `swapchain` is the swapchain handle.
-- `imageRect` is the piece of the image that is in use, in pixels: an offset and an extent. An application that renders into a 1000 by 1000 region of a larger image says so here. Where the rectangle's origin sits depends on the graphics API, bottom left for OpenGL and top left for Vulkan.
-- `imageArrayIndex` picks one slice out of an array texture. It is 0 unless the swapchain was created with `arraySize` above 1, and the runtime has to reject an index that is too large.
+| Call                      | What it does                                                                 | Who holds the image afterwards     |
+| ------------------------- | ---------------------------------------------------------------------------- | ---------------------------------- |
+| `xrAcquireSwapchainImage` | Names the next image in the swapchain and returns its index                  | Application, not yet safe to write |
+| `xrWaitSwapchainImage`    | Blocks until the runtime is done reading that image, or the timeout runs out | Application, ready to write        |
+| `xrReleaseSwapchainImage` | Hands the finished image back                                                | Runtime, which may read it         |
 
-The split between a swapchain and a sub-image is there so that one image can supply more than one part of a frame. Two layouts are common:
+Acquire only names the image. Wait is the call that can block, and it is what keeps the application from writing over an image the compositor is still reading. Release gives the image back to the runtime.
 
-- One swapchain per eye, each view using the whole of its own image. That is what the test application in this chapter does.
-- One wide swapchain shared by both eyes. The left view's rectangle is the left half of the image and the right view's rectangle is the right half. The application renders both eyes into one image, and one swapchain covers the frame.
+Acquire walks the swapchain's images in rotation, and wait and release each take the oldest outstanding image. That also enables a renderer pipeline: it can acquire two images before waiting on the first and hold both at once. Calls in the wrong order, or with nothing acquired or waited, return `XR_ERROR_CALL_ORDER_INVALID`.
 
-A sub-image arrives with composition layers, which this runtime does not have yet. Each layer view carries an `XrSwapchainSubImage` saying where that view's pixels are. Until layers arrive the runtime reads a whole image at a time, and the layer chapter is where the rectangle gets checked.
-
-## The life of an image
-
-An image in a swapchain is either with the application or with the runtime. The application moves it back and forth with three calls:
-
-| Call | What it means | What this runtime does |
-| ---- | ------------- | ---------------------- |
-| `xrAcquireSwapchainImage` | The application claims the next image in the rotation. It gets back the index of that image. | Picks the next image. Fails with `XR_ERROR_CALL_ORDER_INVALID` if that image is still held. |
-| `xrWaitSwapchainImage` | The application asks to be allowed to write. The call blocks until the runtime is done reading the image, or the timeout runs out. | Returns at once. Nothing else reads the textures. |
-| `xrReleaseSwapchainImage` | The application is done with the image and hands it back. | Remembers the image as the last released and lets the runtime read it. |
-
-The order is always acquire, then wait, then release, and each call can be made once per image. Acquire comes first so that the application knows which image it is dealing with. Wait comes separately because acquire is not a promise that the image is free: in a runtime with a compositor, the image may still be sampled by the compositor's graphics work for the previous frame. Wait is the one call that can block. The timeout is in `XrSwapchainImageWaitInfo`; if it expires the call returns `XR_TIMEOUT_EXPIRED` and the application can skip the frame, and `XR_INFINITE_DURATION` waits until the image is free.
-
-Release does not mean the runtime is finished with the image. It means the runtime may now read it. The image stays with the runtime until the application acquires it again, which is why a release is not the end of anything. When a frame names a swapchain in a layer, the compositor uses the most recently released image of that swapchain. An image that is released and then never named in a layer is never shown.
-
-Applications do not have to finish one image before starting the next. A renderer that pipelines two frames acquires and waits on one image while an older one is still being read, and the queues behind acquire and release are what make that work. The images come out in rotation, and wait and release work on the oldest image first.
-
-The static image flag changes the cycle. A swapchain created with `XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT` has exactly one image, the application acquires and releases it once, and the runtime keeps the picture for good. The application never acquires it again. That is the right shape for a background or a logo that never changes.
+A frame does not carry an image index. `xrEndFrame` uses whichever image was released most recently for each swapchain that a layer names.
 
 ## Swapchain formats
 
