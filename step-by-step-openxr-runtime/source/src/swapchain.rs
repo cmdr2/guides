@@ -29,7 +29,7 @@ pub struct Swapchain {
     pub width: u32,
     pub height: u32,
     /// A static swapchain hands out its only image once, for the whole life of the session.
-    static_image: bool,
+    is_static: bool,
     /// The textures behind the images, created when the swapchain was.
     textures: Vec<u32>,
     state: Mutex<State>,
@@ -59,13 +59,13 @@ impl Swapchain {
         width: u32,
         height: u32,
         image_count: usize,
-        static_image: bool,
+        is_static: bool,
     ) -> Self {
         Self {
             session,
             width,
             height,
-            static_image,
+            is_static,
             textures: create_textures(graphics, width, height, image_count),
             state: Mutex::new(State {
                 acquired: VecDeque::new(),
@@ -241,7 +241,7 @@ pub unsafe extern "system" fn create_swapchain(
     // Every flag except the static one is unsupported. A static swapchain is one image, because
     // the application only ever renders into it once.
     let flags = create_info.create_flags.into_raw();
-    let static_image = flags & xr::SwapchainCreateFlags::STATIC_IMAGE.into_raw() != 0;
+    let is_static = flags & xr::SwapchainCreateFlags::STATIC_IMAGE.into_raw() != 0;
     if flags & !xr::SwapchainCreateFlags::STATIC_IMAGE.into_raw() != 0 {
         log::error!("xrCreateSwapchain: create flags {flags:#x} are not supported");
         return xr::Result::ERROR_FEATURE_UNSUPPORTED;
@@ -250,14 +250,14 @@ pub unsafe extern "system" fn create_swapchain(
     // The usage flags are not read. The OpenGL extension says a runtime must ignore them, because
     // an OpenGL texture has no usage bits to map them to (section 12.19.6 of the specification).
 
-    let image_count = if static_image { 1 } else { IMAGE_COUNT };
+    let image_count = if is_static { 1 } else { IMAGE_COUNT };
     let handle = SWAPCHAINS.insert(Swapchain::new(
         session,
         session_obj.graphics,
         create_info.width,
         create_info.height,
         image_count,
-        static_image,
+        is_static,
     ));
     unsafe { *swapchain = xr::Swapchain::from_raw(handle) };
 
@@ -344,7 +344,7 @@ pub unsafe extern "system" fn acquire_swapchain_image(
 
     let mut state = swapchain_obj.state.lock().unwrap();
     // A static swapchain has one image and one use, for the whole life of the session.
-    if swapchain_obj.static_image && state.released.is_some() {
+    if swapchain_obj.is_static && state.released.is_some() {
         log::error!("xrAcquireSwapchainImage: a static swapchain is acquired only once");
         return xr::Result::ERROR_CALL_ORDER_INVALID;
     }
@@ -406,7 +406,7 @@ pub unsafe extern "system" fn release_swapchain_image(
     };
 
     let mut state = swapchain_obj.state.lock().unwrap();
-    if swapchain_obj.static_image && state.released.is_some() {
+    if swapchain_obj.is_static && state.released.is_some() {
         log::error!("xrReleaseSwapchainImage: a static swapchain is released only once");
         return xr::Result::ERROR_CALL_ORDER_INVALID;
     }

@@ -92,6 +92,10 @@ The two-call idiom again, this time with an array of `int64_t`. The format is th
 
 sRGB is the right choice for a compositor. The application writes colours that are already in sRGB space, the texture stores them without a conversion, and the eventual display expects them in that space too. A linear format would mean an application that does not apply the conversion itself produces an image that looks washed out.
 
+!!! Warning "Tech Debt"
+
+    The list returned here has one entry, and `GL_SRGB8_ALPHA8` is hardcoded in both `xrEnumerateSwapchainFormats` and the format check in `xrCreateSwapchain`. The specification recommends, but does not require, that a runtime support 8-bit RGBA in linear and sRGB forms. Beyond that the runtime decides which formats to offer. The application never queries the device. It asks the runtime, and the runtime answers with every format its compositor can sample and its graphics API can create, ordered from most to least preferred. The same list must come back for the life of the session. OpenGL 4.1, the version this runtime requires, includes `GL_SRGB8_ALPHA8` in core, so there is nothing to check for that format. A runtime for an HDR headset would add formats such as 10-bit RGB, check each one against the device, and carry the chosen format through texture creation and readback.
+
 ## The swapchain object
 
 The object, its per-image state, and the textures themselves:
@@ -111,7 +115,7 @@ pub struct Swapchain {
     pub width: u32,
     pub height: u32,
     /// A static swapchain hands out its only image once, for the whole life of the session.
-    static_image: bool,
+    is_static: bool,
     /// The textures behind the images, created when the swapchain was.
     textures: Vec<u32>,
     state: Mutex<State>,
@@ -139,13 +143,13 @@ impl Swapchain {
         width: u32,
         height: u32,
         image_count: usize,
-        static_image: bool,
+        is_static: bool,
     ) -> Self {
         Self {
             session,
             width,
             height,
-            static_image,
+            is_static,
             textures: create_textures(graphics, width, height, image_count),
             state: Mutex::new(State {
                 acquired: VecDeque::new(),
@@ -252,7 +256,7 @@ pub unsafe extern "system" fn create_swapchain(
     // Every flag except the static one is unsupported. A static swapchain is one image, because
     // the application only ever renders into it once.
     let flags = create_info.create_flags.into_raw();
-    let static_image = flags & xr::SwapchainCreateFlags::STATIC_IMAGE.into_raw() != 0;
+    let is_static = flags & xr::SwapchainCreateFlags::STATIC_IMAGE.into_raw() != 0;
     if flags & !xr::SwapchainCreateFlags::STATIC_IMAGE.into_raw() != 0 {
         log::error!("xrCreateSwapchain: create flags {flags:#x} are not supported");
         return xr::Result::ERROR_FEATURE_UNSUPPORTED;
@@ -261,14 +265,14 @@ pub unsafe extern "system" fn create_swapchain(
     // The usage flags are not read. The OpenGL extension says a runtime must ignore them, because
     // an OpenGL texture has no usage bits to map them to (section 12.19.6 of the specification).
 
-    let image_count = if static_image { 1 } else { IMAGE_COUNT };
+    let image_count = if is_static { 1 } else { IMAGE_COUNT };
     let handle = SWAPCHAINS.insert(Swapchain::new(
         session,
         session_obj.graphics,
         create_info.width,
         create_info.height,
         image_count,
-        static_image,
+        is_static,
     ));
     unsafe { *swapchain = xr::Swapchain::from_raw(handle) };
 
@@ -381,7 +385,7 @@ pub unsafe extern "system" fn acquire_swapchain_image(
 
     let mut state = swapchain_obj.state.lock().unwrap();
     // A static swapchain has one image and one use, for the whole life of the session.
-    if swapchain_obj.static_image && state.released.is_some() {
+    if swapchain_obj.is_static && state.released.is_some() {
         log::error!("xrAcquireSwapchainImage: a static swapchain is acquired only once");
         return xr::Result::ERROR_CALL_ORDER_INVALID;
     }
@@ -443,7 +447,7 @@ pub unsafe extern "system" fn release_swapchain_image(
     };
 
     let mut state = swapchain_obj.state.lock().unwrap();
-    if swapchain_obj.static_image && state.released.is_some() {
+    if swapchain_obj.is_static && state.released.is_some() {
         log::error!("xrReleaseSwapchainImage: a static swapchain is released only once");
         return xr::Result::ERROR_CALL_ORDER_INVALID;
     }
